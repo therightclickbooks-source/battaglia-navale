@@ -35,6 +35,7 @@ const SUONI = {
   affondata: t => { for (let i = 0; i < 4; i++) { fruscio(t + i * .17, .8, .8, 'lowpass', 2200 - i * 300, 50); tono(t + i * .17, .4, .7, 'sine', 90 - i * 8, 28); } tono(t + .7, 1.3, .13, 'sawtooth', 150, 42); },
   tocca: t => { tono(t, .5, .28, 'sine', 880, 870); tono(t + .16, .7, .22, 'sine', 1320, 1300); },
   arriva: t => { tono(t, .18, .22, 'triangle', 587); tono(t + .13, .3, .22, 'triangle', 880); },
+  sorpasso: t => { tono(t, .12, .16, 'triangle', 784); tono(t + .1, .12, .16, 'triangle', 988); tono(t + .2, .3, .18, 'triangle', 1319); },
   posa: t => { fruscio(t, .12, .22, 'lowpass', 900, 200); tono(t, .1, .2, 'sine', 240, 150); },
   no: t => { tono(t, .16, .16, 'square', 170, 120); },
   vince: t => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tono(t + i * .15, i === 5 ? .9 : .22, .2, 'triangle', f)),

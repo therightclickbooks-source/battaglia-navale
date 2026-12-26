@@ -129,6 +129,50 @@ export function svolgi({ ordine, flotte, colpi, fuori = [], ancora = true, fino 
   return { M, log, turno, vince, finita, n };
 }
 
+// Classifica in tempo reale. Quattro voci, somma 100: scelte simulando centinaia di partite perché i posti cambino spesso
+// ma alla fine davanti ci sia chi vince (in quattro: un sorpasso ogni 2-3 colpi, vincitore primo per punti nel 97% dei casi).
+export const PESI = { mira: 30, forma: 30, affondate: 20, flotta: 20 };
+const CASELLE = NAVI.reduce((t, n) => t + n.l, 0);
+
+/**
+ * La corsa colpo per colpo. I punti sono relativi: 50 è la media di tutti, quindi ogni colpo sposta tutti.
+ * mira: a segno / sparati (i primi colpi pesano meno); forma: gli ultimi colpi, i più recenti contano di più;
+ * affondate: navi mandate a fondo; flotta: quanta parte della propria è intatta. Chi è fuori sta sotto chi è in mare.
+ * Restituisce serie {id: [punti dopo 0, 1, 2… eventi]}, ordini [classifica dopo ogni evento] e voci {id: dettaglio finale}.
+ */
+export function corsa(ordine, log) {
+  const n = ordine.length, voci = {}, serie = {}, ordini = [], uno = v => Math.round(v * 10) / 10;
+  for (const p of ordine) { voci[p] = { spari: 0, segno: 0, affondate: 0, perse: 0, vivo: true, ultimi: [], forma: .5 }; serie[p] = []; }
+  const grezzo = v => PESI.mira * (v.segno + 1.5) / (v.spari + 3) + PESI.forma * v.forma
+    + PESI.affondate * Math.min(1, v.affondate / (NAVI.length * n / 2)) + PESI.flotta * (1 - v.perse / CASELLE);
+  const segna = () => {
+    const g = ordine.map(p => grezzo(voci[p])), media = g.reduce((a, b) => a + b, 0) / n;
+    ordine.forEach((p, i) => serie[p].push(uno(50 + 50 * Math.tanh(1.4 * (g[i] - media) / 50)))); // verso 0 e 100 frena senza mai fermarsi
+    ordini.push(ordine.map((p, i) => ({ p, g: g[i], i })).sort((a, b) => voci[b.p].vivo - voci[a.p].vivo || b.g - a.g || a.i - b.i).map(o => o.p));
+  };
+  segna();
+  for (const e of log) {
+    const v = voci[e.da];
+    if (e.tipo === 'esce') v.vivo = false;
+    else {
+      const colto = e.esito !== 'acqua';
+      v.spari++; v.forma = v.forma * .6 + (colto ? .4 : 0); v.ultimi = [...v.ultimi, colto].slice(-5);
+      if (colto) { v.segno++; voci[e.a].perse++; }
+      if (e.esito === 'affondata') v.affondate++;
+      if (e.elimina) voci[e.a].vivo = false;
+    }
+    segna();
+  }
+  for (const p of ordine) voci[p].flotta = 1 - voci[p].perse / CASELLE;
+  return { serie, ordini, voci };
+}
+
+/** Bersaglio proposto: chi ha più navi a galla; a parità chi ha più caselle intatte, poi chi avevo già davanti. */
+export function bersaglioConsigliato(M, vivi, attuale) {
+  const navi = p => M[p].vite.filter(Boolean).length, intatte = p => M[p].vite.reduce((a, b) => a + b, 0);
+  return [...vivi].sort((a, b) => navi(b) - navi(a) || intatte(b) - intatte(a) || (b === attuale) - (a === attuale))[0];
+}
+
 /** Mossa del computer: conta in quanti modi le navi rimaste possono passare da ogni casella. */
 export function mossaComputer(m, rnd = Math.random) {
   const peso = new Float64Array(100);

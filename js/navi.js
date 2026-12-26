@@ -1,12 +1,12 @@
 // Le navi viste dall'alto, con la mimetica a zig-zag della Grande Guerra nel colore della squadra.
 // Si disegnano in unità di casella: lunghezza L, larghezza 1, prua a destra. Luce da in alto a sinistra.
 import { NAVI } from './regole.js';
+import { immagineStendardo } from './bandiere.js';
 
+// Otto tinte scelte perché ogni coppia resti distinguibile, anche per chi non distingue bene i colori.
 export const SQUADRE = [
-  { nome: 'rossa', a: '#e6402e', su: '#ffffff' },
-  { nome: 'gialla', a: '#ffcf3f', su: '#04262b' },
-  { nome: 'rosa', a: '#ff9cc0', su: '#04262b' },
-  { nome: 'azzurra', a: '#8fd6ff', su: '#04262b' },
+  { nome: 'Rosso', a: '#e6402e' }, { nome: 'Giallo', a: '#ffcf3f' }, { nome: 'Rosa', a: '#ff9cc0' }, { nome: 'Azzurro', a: '#8fd6ff' },
+  { nome: 'Arancio', a: '#ff8a2a' }, { nome: 'Verde', a: '#4fc06a' }, { nome: 'Blu', a: '#5b8cff' }, { nome: 'Bianco', a: '#f7f7f2' },
 ];
 const INK = '#1b2d34', PONTE = '#f3f1e7', OMBRA = 'rgba(6,30,38,.28)';
 
@@ -94,21 +94,29 @@ export function disegnaNave(g, i, colore) {
 
 const memoria = new Map();
 /** Nave pronta come immagine: orientata, alla misura giusta, eventualmente affondata. */
-export function immagineNave(i, d, lato, colore, relitto = false) {
-  const px = Math.round(lato), k = `${i}|${d}|${px}|${colore}|${relitto}`;
+export function immagineNave(i, d, lato, colore, relitto = false, bandiera = null) {
+  const telo = bandiera && immagineStendardo(bandiera), px = Math.round(lato), k = `${i}|${d}|${px}|${colore}|${relitto}|${telo ? bandiera : ''}`;
   if (memoria.has(k)) return memoria.get(k);
   if (memoria.size > 160) memoria.clear();
   const L = NAVI[i].l, bordo = .2, c = document.createElement('canvas');
   c.width = Math.ceil(((d ? 1 : L) + bordo) * px); c.height = Math.ceil(((d ? L : 1) + bordo) * px);
   const g = c.getContext('2d');
   g.scale(px, px);
-  if (d) { g.translate(1, 0); g.rotate(Math.PI / 2); }
+  g.save(); if (d) { g.translate(1, 0); g.rotate(Math.PI / 2); }
   disegnaNave(g, i, colore);
   if (relitto) {
     g.globalCompositeOperation = 'source-atop';
     g.fillStyle = 'rgba(9,24,30,.7)'; g.fillRect(-1, -1, L + 2, 3);
     g.fillStyle = '#04161b';
     for (let n = 0; n < L; n++) { g.beginPath(); g.ellipse(n + .5, .5, .24, .17, n * 1.7, 0, 7); g.fill(); }
+  }
+  g.restore();
+  if (telo) { // la bandiera sventola a poppa, sempre dritta
+    g.globalAlpha = relitto ? .7 : 1;
+    g.fillStyle = OMBRA; g.fillRect(.13, .13, .6, .4);
+    g.fillStyle = INK; g.fillRect(.04, .02, .06, .62);
+    g.drawImage(telo, .1, .05, .6, .4);
+    g.strokeStyle = 'rgba(4,38,43,.6)'; g.lineWidth = .025; g.strokeRect(.1, .05, .6, .4);
   }
   memoria.set(k, c);
   return c;

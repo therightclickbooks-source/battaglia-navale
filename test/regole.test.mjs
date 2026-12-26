@@ -61,3 +61,31 @@ test('forza del computer: né ridicolo né imbattibile', () => {
   }
   const media = tot / N; console.log('colpi medi del computer per vincere:', media.toFixed(1)); assert.ok(media > 34 && media < 60);
 });
+
+test('corsa: pesi a 100, partenza in parità, a ogni colpo si muove chi spara e il gruppo resta attorno a 50', () => {
+  assert.equal(Object.values(R.PESI).reduce((a, b) => a + b), 100);
+  let r = R.corsa(['a', 'b', 'c'], []); assert.deepEqual(Object.values(r.serie), [[50], [50], [50]]);
+  const e = (da, a, esito, x = {}) => ({ tipo: 'spara', da, a, c: 0, esito, ...x });
+  r = R.corsa(['a', 'b', 'c'], [e('a', 'b', 'colpita')]); assert.ok(r.serie.a[1] > 50 && r.serie.c[1] < 50 && r.serie.b[1] < r.serie.c[1]); assert.deepEqual(r.ordini[1], ['a', 'c', 'b']);
+  r = R.corsa(['a', 'b'], [e('a', 'b', 'acqua')]); assert.ok(r.serie.a[1] < 50 && r.serie.b[1] > 50); assert.equal(r.ordini[1][0], 'b');
+});
+test('corsa: a parità di bersagli presi sta davanti chi ha sparato meno', () => {
+  const l = []; const e = (da, esito) => ({ tipo: 'spara', da, a: da === 'a' ? 'b' : 'a', c: 0, esito });
+  for (let i = 0; i < 12; i++) l.push(e('b', 'acqua')); for (let i = 0; i < 6; i++) l.push(e('a', 'colpita'), e('b', 'colpita'));
+  const r = R.corsa(['a', 'b'], l); assert.ok(r.serie.a.at(-1) > r.serie.b.at(-1));
+});
+test('corsa: chi affonda va in coda, chi vince è sempre primo, i sorpassi sono frequenti', () => {
+  let sorpassi = 0, colpi = 0, primo = 0, fermi = 0, tiratore = 0; const N = 60;
+  for (let k = 0; k < N; k++) {
+    const ids = ['a', 'b', 'c', 'd'], S = { ordine: ids, flotte: {}, colpi: {} }; ids.forEach(p => { S.flotte[p] = R.flottaCasuale(); S.colpi[p] = ''; });
+    let r = R.svolgi(S); while (!r.finita) { const b = R.bersaglioConsigliato(r.M, ids.filter(p => p !== r.turno && r.M[p].vivo)); S.colpi[r.turno] += R.scriviColpo(ids.indexOf(b), R.mossaComputer(r.M[b])); r = R.svolgi(S); }
+    const c = R.corsa(ids, r.log); assert.equal(c.ordini.at(-1)[0], r.vince); assert.equal(c.ordini.length, r.log.length + 1);
+    for (let i = 1; i < c.ordini.length; i++) { colpi++; if (c.ordini[i].join() !== c.ordini[i - 1].join()) sorpassi++; if (ids.every(p => c.serie[p][i] === c.serie[p][i - 1])) fermi++; const d = r.log[i - 1].da; if (c.serie[d][i] === c.serie[d][i - 1]) tiratore++; assert.ok(ids.every(p => c.serie[p][i] > 0 && c.serie[p][i] < 100)); }
+    if (ids.every(p => c.serie[p].at(-1) <= c.serie[r.vince].at(-1))) primo++;
+  }
+  assert.equal(fermi, 0, 'ogni colpo deve muovere la classifica'); assert.ok(tiratore / colpi < .01, `chi spara resta fermo nel ${tiratore / colpi}`); assert.ok(colpi / sorpassi < 3.5, `un sorpasso ogni ${colpi / sorpassi} colpi`); assert.ok(primo / N > .85, `vincitore primo per punti nel ${primo / N}`);
+});
+test('bersaglio consigliato: più navi, poi più caselle intatte, poi quello che avevo davanti', () => {
+  const M = { b: { vite: [5, 4, 3, 3, 0] }, c: { vite: [5, 4, 3, 3, 2] }, d: { vite: [5, 4, 3, 2, 2] }, e: { vite: [5, 4, 3, 3, 2] } };
+  assert.equal(R.bersaglioConsigliato(M, ['b', 'c', 'd']), 'c'); assert.equal(R.bersaglioConsigliato(M, ['b', 'd'], 'b'), 'd'); assert.equal(R.bersaglioConsigliato(M, ['c', 'e'], 'e'), 'e'); assert.equal(R.bersaglioConsigliato(M, ['b']), 'b');
+});

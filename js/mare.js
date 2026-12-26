@@ -120,7 +120,7 @@ export class Mare {
   }
 
   nave(g, i, c, d, giu, su = 0) {
-    const im = immagineNave(i, d, this.L * this.dpr, this.m.colore, giu);
+    const im = immagineNave(i, d, this.L * this.dpr, this.m.colore, giu, this.m.bandiera);
     g.drawImage(im, this.o + c % 10 * this.L, this.o + (c / 10 | 0) * this.L + su, im.width / this.dpr, im.height / this.dpr);
   }
 
@@ -259,7 +259,7 @@ export class Mare {
     const q = this.presa, { o, L } = this;
     g.fillStyle = q.ok ? 'rgba(255,255,255,.4)' : 'rgba(230,64,46,.6)';
     celle(q.i, q.c, q.d).forEach(c => g.fillRect(o + c % 10 * L + 1, o + (c / 10 | 0) * L + 1, L - 2, L - 2));
-    const im = immagineNave(q.i, q.d, L * this.dpr, this.m.colore), z = 1.07;
+    const im = immagineNave(q.i, q.d, L * this.dpr, this.m.colore, false, this.m.bandiera), z = 1.07;
     g.globalAlpha = .94; g.drawImage(im, o + q.px * L, o + q.py * L - L * .12, im.width / this.dpr * z, im.height / this.dpr * z); g.globalAlpha = 1;
   }
   tasto(e) {
