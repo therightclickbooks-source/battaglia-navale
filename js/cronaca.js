@@ -10,6 +10,7 @@ const scegli = (evento, n) => chiave(evento, n % FISSE[evento].length);
 export function telecronaca({ ordine, log, C, M, tinta, nome, io, finita }) {
   const e = log.at(-1), out = [], di = (evento, p, peso, testo) => ({ voce: chiave(evento, tinta(p)), peso, testo });
   if (e.tipo === 'esce') return finita ? [] : [{ voce: chiave('esce'), peso: 3 }];
+  if (e.tipo === 'rientra') return [di('rientra', e.da, 4)];
   if (e.tipo === 'sonar') return [di('sonar', e.da, 3)];
   const n = C.ordini.length - 1, suoi = log.filter(x => x.tipo === 'spara' && x.da === e.da), fila = x => { let k = 0; while (k < suoi.length && (suoi.at(-1 - k).esito !== 'acqua') === x) k++; return k; };
   const m = M[e.a], mio = e.da === io, navi = m.vite.filter(Boolean).length, celle = m.vite.reduce((a, b) => a + b, 0);

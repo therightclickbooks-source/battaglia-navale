@@ -133,3 +133,30 @@ test('telecronaca: ogni frase esiste, i momenti importanti ci sono, vince sempre
   console.log(`telecronaca: parla in ${(dette / eventi * 100).toFixed(0)}% degli eventi`, JSON.stringify(conta)); assert.equal(meglio, N); assert.equal(lunghe, 0);
   for (const k of ['testa', 'comanda', 'rimonta', 'raffica', 'sonar', 'fuori', 'sola', 'uno', 'secca', 'colpito', 'acqua']) assert.ok(conta[k], 'mai detto: ' + k); assert.ok(dette / eventi > .3 && dette / eventi < .75);
 });
+
+// ── uscire e rientrare ──
+test('rientro: chi era uscito ritrova flotta e turno, la battaglia chiusa per abbandono riprende', () => {
+  const S = { ordine: ['a', 'b'], flotte: { a: A, b: A }, colpi: { a: '', b: '' } }; seq(null, S, 'a', [80, 99]); // b tocca a lui
+  let r = R.svolgi({ ...S, fuori: [['b', 2, 0]] }); assert.ok(r.finita); assert.equal(r.vince, 'a');
+  r = R.svolgi({ ...S, fuori: [['b', 2, 0]], rientri: { b: [[2, 1]] } }); assert.ok(!r.finita); assert.equal(r.turno, 'b'); assert.deepEqual(r.log.slice(-2).map(e => e.tipo), ['esce', 'rientra']); assert.equal(r.M.b.vite.reduce((x, y) => x + y), 16);
+  r = R.svolgi({ ...S, fuori: [['b', 2, 0], ['b', 2, 1]], rientri: { b: [[2]] } }); assert.ok(r.finita, 'può uscire di nuovo'); assert.equal(R.svolgi({ ...S, fuori: [['b', 2, 0], ['b', 2, 1]], rientri: { b: [[2], [2]] } }).turno, 'b');
+  assert.ok(R.svolgi({ ...S, colpi: { a: '', b: '' }, fuori: [['b', 0, 0]], rientri: { b: [[0]] }, flotte: { a: A, b: null } }).finita, 'senza flotta non si rientra');
+});
+test('rientro: in tre si saltano i turni persi; una vittoria per affondamento non si riapre', () => {
+  const S = { ordine: ['a', 'b', 'c'], flotte: { a: A, b: A, c: A }, colpi: { a: '', b: '', c: '' } }, sp = (p, a, ...l) => l.forEach(c => { S.colpi[p] += R.scriviColpo(a, c); });
+  sp('a', 1, 99); sp('b', 0, 99); S.fuori = [['c', 2, 0]]; let r = R.svolgi(S); assert.equal(r.turno, 'a'); sp('a', 1, 98); S.rientri = { c: [[3]] }; r = R.svolgi(S); assert.ok(r.M.c.vivo); assert.equal(r.turno, 'b'); sp('b', 0, 98); assert.equal(R.svolgi(S).turno, 'c');
+  S.rientri = {}; const tutte = A.flatMap((n, i) => R.celle(i, n[0], n[1])); sp('a', 1, ...tutte); r = R.svolgi(S); assert.ok(r.finita); assert.equal(r.vince, 'a'); assert.ok(R.svolgi({ ...S, rientri: { c: [[r.n]] } }).finita);
+});
+test('rientro: rivedere la battaglia evento per evento dà sempre lo stesso racconto, e la regata regge', () => {
+  for (let k = 0; k < 60; k++) {
+    const ids = ['a', 'b', 'c'], S = { ordine: ids, flotte: {}, colpi: {}, fuori: [], rientri: { a: [], b: [], c: [] } }; ids.forEach(p => { S.flotte[p] = R.flottaCasuale(); S.colpi[p] = ''; });
+    let r = R.svolgi(S), giri = 0, o = 0; while (!(r.finita && r.log.at(-1).elimina) && giri++ < 400) {
+      const via = ids.filter(p => r.M[p].ritirato);
+      if (r.finita || (via.length && Math.random() < .2)) S.rientri[via[0]].push([r.n, o++]);
+      else if (Math.random() < .06) { const p = ids.find(q => r.M[q].vivo); S.fuori.push([p, r.n, S.rientri[p].length, o++]); }
+      else { const b = ids.find(q => q !== r.turno && r.M[q].vivo); S.colpi[r.turno] += R.scriviColpo(ids.indexOf(b), R.mossaComputer(r.M[b])); }
+      const prima = r; r = R.svolgi(S); assert.deepEqual(r.log.slice(0, prima.log.length), prima.log, 'quello che è successo non cambia');
+    }
+    assert.ok(giri < 400); for (const f of [0, r.log.length >> 1, r.log.length]) assert.deepEqual(R.svolgi({ ...S, fino: f }).log, r.log.slice(0, f)); const c = R.corsa(ids, r.log); assert.equal(c.ordini.at(-1)[0], r.vince); assert.ok(ids.every(p => c.serie[p].every(v => v > 0 && v < 100)));
+  }
+});
