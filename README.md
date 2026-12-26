@@ -20,9 +20,25 @@ Quattro voci, pesi in `PESI` (`js/regole.js`), calcolo in `corsa()`:
 
 I punti sono relativi: 50 è la media di tutti, quindi ogni colpo sposta tutti. Chi è affondato o si ritira sta sotto chi è in mare, perciò chi vince è sempre primo. I pesi sono stati scelti simulando centinaia di partite: in quattro c'è un sorpasso ogni 2-3 colpi.
 
+## Il sonar
+Regola in `SONAR`, `puoSonar()` e `zonaSonar()` (`js/regole.js`):
+- **Chi**: l'ultimo della regata, se ha meno navi di chi ne ha di più. In due servono 2 navi in meno, in tre o quattro ne basta 1.
+- **Quando**: al proprio turno, una volta a partita. Non fa perdere il turno e non muove la regata.
+- **Quanto**: un quadrato 3×3, sempre nove caselle anche sui bordi. Chi lo usa vede le caselle di nave; gli altri vedono solo quale zona è stata ascoltata.
+
+La condizione sulle navi viene dalle simulazioni: se bastasse essere ultimi lo avrebbero quasi tutti e non aiuterebbe a rimontare. In due, chi lo riceve passa dal 25% al 30% di vittorie; in tre o quattro l'effetto sulle vittorie è trascurabile.
+
+## Il torneo
+Chi crea la stanza sceglie 1, 3 o 5 battaglie. Ogni battaglia vale i punti finali della regata, arrotondati, più 20 a chi vince (`PREMIO`). I risultati viaggiano con la stanza, quindi restano anche ricaricando la pagina. Con 1 è una sfida singola: niente somma, e alla fine c'è la rivincita. In partita la riga sotto il titolo dice sempre quale delle due si sta giocando. La scelta c'è anche contro Nemo.
+
+## La telecronaca
+`js/cronaca.js` decide che cosa dire dopo ogni colpo, `js/copione.js` contiene le frasi, `js/voce.js` le fa sentire. I giocatori si chiamano con il colore delle navi, perché la voce è registrata e non conosce i nomi; a schermo compare il nome. Il pulsante in alto passa da voce e suoni, a solo suoni, a silenzio.
+
+Le registrazioni stanno in `suoni/voci.mp3` e `suoni/voci.json`. Se mancano, il gioco funziona lo stesso con le sole scritte. Se si cambia una frase va registrata di nuovo con `test/attrezzi/voci.py`. La voce è ricreata da una registrazione vera (Qwen3-TTS, Apache 2.0) e appartiene a chi l'ha registrata: non va riutilizzata fuori da questo gioco.
+
 ## Com'è fatto
 - Nessuna compilazione: `index.html`, `css/`, `js/`. Si pubblica così com'è su GitHub Pages.
-- `js/regole.js` regole pure · `js/rete.js` collegamento · `js/mare.js` tabellone · `js/navi.js` navi dall'alto e colori · `js/livrea.js` nave di profilo · `js/regata.js` classifica e grafico · `js/bandiere.js` segnali e bandiere · `js/suoni.js` suoni · `js/app.js` schermate e partita.
+- `js/regole.js` regole pure · `js/rete.js` collegamento · `js/mare.js` tabellone · `js/navi.js` navi dall'alto e colori · `js/livrea.js` nave di profilo · `js/regata.js` classifica e grafico · `js/bandiere.js` segnali e bandiere · `js/suoni.js` suoni · `js/cronaca.js`, `js/copione.js`, `js/voce.js` telecronaca · `js/app.js` schermate e partita.
 - I telefoni si scambiano lo stato attraverso tre server MQTT pubblici insieme (EMQX, HiveMQ, Mosquitto): basta che ne risponda uno. Il contenuto è cifrato con una chiave ricavata dal codice stanza. Sono server gratuiti di prova, senza garanzie: per un uso commerciale serve un server proprio (si cambia l'elenco `SERVER` in `js/rete.js`).
 - Ogni telefono conosce la posizione di tutte le navi e la nasconde a schermo: va bene tra amici, non per tornei con premi.
 

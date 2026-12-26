@@ -100,7 +100,9 @@ small,.piccolo{display:block;font-size:14.5px;font-weight:500;line-height:1.35;c
 /* gioco */
 #gioco{align-items:center;padding:0 max(8px,env(safe-area-inset-right,0px)) calc(8px + var(--sotto)) max(8px,env(safe-area-inset-left,0px));gap:8px}
 #gioco header{width:100%;max-width:620px;justify-content:space-between;padding-top:calc(var(--sopra) + 8px)}
-#g-turno{flex:1;text-align:center;font-family:Stencil;font-size:clamp(20px,6vw,28px);line-height:1.05;overflow-wrap:anywhere}
+#g-titolo{flex:1;text-align:center}
+#g-gara{font-size:13.5px;line-height:1.2;color:#b9dedb;font-weight:600}
+#g-turno{font-family:Stencil;font-size:clamp(20px,6vw,28px);line-height:1.05;overflow-wrap:anywhere}
 #gioco.mio #g-turno{color:var(--giallo)}
 #g-mari{display:flex;justify-content:center;gap:8px;width:100%;max-width:620px;flex:none}
 #g-mari button{flex:1 1 0;max-width:210px;display:flex;align-items:center;gap:8px;padding:6px;border:0;border-radius:12px;background:#0b5661;text-align:left;font-weight:600;font-size:15px;line-height:1.15;position:relative}
@@ -120,7 +122,7 @@ small,.piccolo{display:block;font-size:14.5px;font-weight:500;line-height:1.35;c
 #g-mari .turno::after{content:'';position:absolute;top:-4px;right:-4px;width:16px;height:16px;border-radius:50%;background:var(--giallo);border:3px solid var(--fondo);animation:faro 1s infinite alternate}
 #g-mari .morto{opacity:.55}
 /* regata: ogni riga è una corsia, il posto è la posizione verticale e i punti quella orizzontale */
-#g-corsa{--h:25px;--b:calc((var(--h) - 4px)*2.08);flex:none;position:relative;width:100%;max-width:620px;height:calc(var(--h)*var(--n,2) + 8px);padding:0;border:0;border-radius:12px;background:#04323a;overflow:hidden;text-align:left}
+#g-corsa,.gara{--h:25px;--b:calc((var(--h) - 4px)*2.08);flex:none;position:relative;width:100%;max-width:620px;height:calc(var(--h)*var(--n,2) + 8px);padding:0;border:0;border-radius:12px;background:#04323a;overflow:hidden;text-align:left}
 .corsia{position:absolute;left:4px;right:4px;top:4px;height:var(--h);display:grid;grid-template-columns:15px 23px minmax(0,68px) minmax(0,1fr) 40px 40px;align-items:center;gap:6px;padding:0 5px;border-radius:7px;font-size:14px;font-weight:600;line-height:1;transform:translateY(calc(var(--h)*var(--y)));transition:transform .75s cubic-bezier(.5,0,.2,1),background .3s}
 .corsia.io{background:rgba(233,251,246,.13)}
 .corsia .posto{font-size:17px;text-align:center}
@@ -146,14 +148,22 @@ small,.piccolo{display:block;font-size:14.5px;font-weight:500;line-height:1.35;c
 #g-testo{text-align:center;min-height:1.4em;font-weight:600}
 #g-testo b{font-size:1.12em}
 #g-testo .fuoco{color:#ff9d8a}
-#g-flotta{display:flex;justify-content:center;align-items:center;gap:clamp(5px,2vw,14px);height:34px;padding:0 12px;border-radius:10px;background:#118a90;width:max-content;max-width:100%;margin-inline:auto}
-#g-flotta canvas{height:min(22px,4.8cqw);width:auto;flex:none}
+#g-testo .voce{color:var(--giallo);display:inline-block;animation:annuncio .35s ease-out}
+@keyframes annuncio{from{transform:scale(.7);opacity:0}60%{transform:scale(1.06)}}
+#g-attrezzi{display:flex;align-items:stretch;gap:8px;height:46px}
+#g-flotta{flex:1;display:flex;justify-content:center;align-items:center;container-type:inline-size;border-radius:12px;background:#118a90}
+#g-flotta canvas{height:min(22px,5.3cqw);width:auto;flex:none;margin-inline:1.2cqw}
+#g-sonar{flex:none;width:62px;border:0;border-radius:12px;padding:3px 0 2px;background:#0b5661;color:#b9dedb;display:grid;justify-items:center;align-content:center;font-size:12px;font-weight:600;line-height:1.15}
+#g-sonar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#g-sonar .eco{fill:currentColor;stroke:none}
+#g-sonar.pronto{background:#7dffb0;color:var(--ink);animation:chiama 1s ease-in-out infinite alternate}#g-sonar.attivo{background:var(--schiuma);color:var(--ink)}#g-sonar.carico{color:#7dffb0;box-shadow:inset 0 0 0 2px #7dffb0}#g-sonar.usato{opacity:.45}
+@keyframes chiama{to{box-shadow:0 0 0 5px rgba(125,255,176,.35)}}
 #g-flotta .giu{opacity:.3;filter:grayscale(1) brightness(.5)}
 #g-posa{display:none;grid-template-columns:1fr 1fr 1.45fr;gap:10px;padding-bottom:6px}
-.posa #g-posa{display:grid}.posa #g-flotta,.posa #g-mari,.posa #g-corsa{display:none}
+.posa #g-posa{display:grid}.posa #g-attrezzi,.posa #g-mari,.posa #g-corsa{display:none}
 #g-posa button{padding-inline:6px}
 #g-corsa:empty{display:none}
-#g-corsa.coppia{--h:34px}
+#g-corsa.coppia,.gara.coppia{--h:34px}
+.gara{--h:30px;pointer-events:none}
 .posa #g-testo{min-height:2.8em}
 
 dialog{border:0;padding:24px 20px calc(24px + var(--sotto));width:min(100vw,480px);max-width:none;margin:auto auto 0;border-radius:22px 22px 0 0;background:#0b5661;color:var(--schiuma);max-height:92dvh;overflow:auto}
@@ -173,6 +183,15 @@ th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}
 #classifica .chi span{max-width:min(19vw,110px)}
 dialog h2{outline:0}
 tr.fuori td{color:#b9dedb}
+.pagina{display:grid;gap:14px}
+#f-schede{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:#04323a}
+#f-schede button{min-height:44px;border:0;border-radius:10px;background:none;font-weight:600;color:#b9dedb}#f-schede [aria-selected=true]{background:var(--schiuma);color:var(--ink)}
+#f-torneo th+th,#f-torneo td+td{padding-left:5px}#f-torneo td:last-child{font-size:19px;font-weight:800}#f-torneo .vinta{color:var(--giallo)}
+/* i pulsanti di fine partita restano sempre in vista, il resto scorre sotto */
+#fine{padding-bottom:0;gap:11px;padding-top:18px}#fine h2{font-size:clamp(32px,10vw,48px)}#fine .lettura{min-height:1.4em}#fine .pagina{gap:11px}
+.fondo{position:sticky;bottom:0;display:grid;gap:12px;margin:0 -20px;padding:10px 20px calc(18px + var(--sotto));background:#0b5661;box-shadow:0 -10px 14px -6px rgba(4,38,43,.5)}.fondo .b1{min-height:52px}.fondo .b2{min-height:48px}
+#fine .chi span{max-width:min(22vw,120px)}
+#s-torneo{font-weight:600}#c-torneo{margin-top:9px;min-height:2.7em}#s-torneo:empty{display:none}
 .grafico{background:#04323a;border-radius:12px;padding:8px 4px 6px}
 .grafico>svg{width:100%;display:block;touch-action:pan-y;cursor:crosshair;overflow:visible}
 .grafico text{font:500 10.5px Saira,sans-serif;fill:#b9dedb}
@@ -189,7 +208,7 @@ tr.fuori td{color:#b9dedb}
 @media(min-width:700px){dialog{margin:auto;border-radius:22px}}
 @media(min-height:735px){#g-corsa{--h:28px}#g-corsa.coppia{--h:38px}}
 @media(max-height:680px) and (orientation:portrait){#g-corsa{--h:22px}#g-corsa.coppia{--h:28px}}
-@media(max-height:620px) and (orientation:portrait){#g-corsa,#g-corsa.coppia{--h:19px}.corsia{font-size:12.5px}#l-scena{min-height:150px}#livrea form{gap:10px;padding-top:10px}#g-mari.tanti .mappa{display:none}#g-mari canvas{width:38px;height:38px}#g-flotta{height:28px}#g-flotta canvas{height:min(17px,4.8cqw)}}
+@media(max-height:620px) and (orientation:portrait){#g-corsa,#g-corsa.coppia{--h:19px}.corsia{font-size:12.5px}#l-scena{min-height:150px}#livrea form{gap:10px;padding-top:10px}#g-mari.tanti .mappa{display:none}#g-mari canvas{width:38px;height:38px}#g-attrezzi{height:44px}#g-sonar svg{width:22px;height:22px}}
 @media(orientation:landscape) and (max-height:560px){
   #casa h1{max-width:none;margin:0 0 0 auto;width:min(47vw,400px);font-size:min(9.4vw,21vh);padding:16px 20px 0 0}
   #manifesto{inset:0 auto 0 -44%;width:144%;height:112%}

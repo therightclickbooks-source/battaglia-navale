@@ -5,8 +5,8 @@ import { barchetta } from './livrea.js';
 export const virgola = v => v.toFixed(1).replace('.', ',');
 const fila = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
-/** Aggiorna le corsie dentro el. righe: [{p, nome, colore, bandiera, posto, punti, salto, vivo, io}] in ordine fisso, non di classifica. */
-export function regata(el, righe) {
+/** Aggiorna le corsie dentro el. righe: [{p, nome, colore, bandiera, posto, punti, salto, vivo, io}] in ordine fisso, non di classifica. x e scritta: per il torneo, che conta punti interi. */
+export function regata(el, righe, { x = r => (r.punti - 24) / 52, scritta = r => virgola(r.punti), titolo = 'Classifica' } = {}) {
   const chiave = righe.map(r => r.p + r.colore + r.bandiera + r.nome).join();
   if (el.dataset.k !== chiave) {
     el.dataset.k = chiave; el.style.setProperty('--n', righe.length); el.classList.toggle('coppia', righe.length === 2);
@@ -15,15 +15,15 @@ export function regata(el, righe) {
   }
   [...el.children].forEach((c, i) => {
     const r = righe[i], era = +c.dataset.posto || r.posto;
-    c.dataset.posto = r.posto; c.style.setProperty('--y', r.posto - 1); c.style.setProperty('--x', Math.max(0, Math.min(1, (r.punti - 24) / 52)).toFixed(3));
+    c.dataset.posto = r.posto; c.style.setProperty('--y', r.posto - 1); c.style.setProperty('--x', Math.max(0, Math.min(1, x(r))).toFixed(3));
     c.classList.toggle('io', r.io); c.classList.toggle('fuori', !r.vivo); c.classList.toggle('primo', r.vivo && r.posto === 1 && r.mossi);
     if (r.posto < era) { c.classList.remove('sorpassa'); void c.offsetWidth; c.classList.add('sorpassa'); }
     c.querySelector('.posto').textContent = r.mossi ? r.posto : '–';
-    c.querySelector('.punti').textContent = r.vivo ? virgola(r.punti) : 'a fondo';
+    c.querySelector('.punti').textContent = r.vivo ? scritta(r) : 'a fondo';
     const s = c.querySelector('.salto'), v = r.vivo && r.salto; s.className = 'salto ' + (v > 0 ? 'su' : v < 0 ? 'giu' : '');
     s.textContent = v ? (v > 0 ? '▲' : '▼') + virgola(Math.abs(v)) : '';
   });
-  el.setAttribute('aria-label', 'Classifica: ' + [...righe].sort((a, b) => a.posto - b.posto).map(r => `${r.posto} ${r.nome} ${r.vivo ? virgola(r.punti) : 'a fondo'}`).join(', ') + '. Tocca per i dettagli.');
+  el.setAttribute('aria-label', titolo + ': ' + [...righe].sort((a, b) => a.posto - b.posto).map(r => `${r.posto} ${r.nome} ${r.vivo ? scritta(r) : 'a fondo'}`).join(', '));
 }
 
 /** Andamento colpo per colpo. chi: [{p, nome, colore, bandiera, vivo}] in ordine di classifica; racconto(k): testo dell'evento k. */

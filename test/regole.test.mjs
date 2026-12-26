@@ -89,3 +89,47 @@ test('bersaglio consigliato: più navi, poi più caselle intatte, poi quello che
   const M = { b: { vite: [5, 4, 3, 3, 0] }, c: { vite: [5, 4, 3, 3, 2] }, d: { vite: [5, 4, 3, 2, 2] }, e: { vite: [5, 4, 3, 3, 2] } };
   assert.equal(R.bersaglioConsigliato(M, ['b', 'c', 'd']), 'c'); assert.equal(R.bersaglioConsigliato(M, ['b', 'd'], 'b'), 'd'); assert.equal(R.bersaglioConsigliato(M, ['c', 'e'], 'e'), 'e'); assert.equal(R.bersaglioConsigliato(M, ['b']), 'b');
 });
+
+// ── sonar, torneo, telecronaca ──
+const seq = (r, S, p, l) => { for (const c of l) S.colpi[p] += R.scriviColpo(1 - S.ordine.indexOf(p), c); return R.svolgi(S); };
+function dueNaviSotto() { // b ha perso due navi e tocca a lui
+  const S = { ordine: ['a', 'b'], flotte: { a: A, b: A }, colpi: { a: '', b: '' } };
+  return { S, r: seq(null, S, 'a', [80, 81, 60, 61, 62, 99]) };
+}
+test('sonar: zona sempre di nove caselle, anche negli angoli', () => {
+  for (let c = 0; c < 100; c++) { const z = R.zonaSonar(c); assert.equal(new Set(z).size, 9); assert.ok(z.every(q => q >= 0 && q < 100)); const X = z.map(q => q % 10); assert.equal(Math.max(...X) - Math.min(...X), 2); }
+  assert.deepEqual(R.zonaSonar(0), R.zonaSonar(11)); assert.deepEqual(R.zonaSonar(99), R.zonaSonar(88));
+});
+test('sonar: solo a chi è ultimo con due navi in meno, una volta, senza perdere il turno né muovere la regata', () => {
+  let { S, r } = dueNaviSotto(); assert.equal(r.turno, 'b'); assert.equal(R.puoSonar(r, S.ordine, 'b'), 'si'); assert.equal(R.puoSonar(r, S.ordine, 'a'), 'no');
+  const prima = r.log.length, C = R.corsa(S.ordine, r.log); S.colpi.b += R.scriviSonar(0, 0); r = R.svolgi(S);
+  assert.equal(r.log.length, prima + 1); assert.equal(r.turno, 'b'); assert.deepEqual(r.log.at(-1).trovate, [0, 1, 2, 20, 21, 22]); assert.deepEqual(R.corsa(S.ordine, r.log).serie, C.serie); assert.equal(R.puoSonar(r, S.ordine, 'b'), 'usato');
+  S.colpi.b += R.scriviSonar(0, 55); assert.equal(R.svolgi(S).log.length, prima + 1, 'il secondo non conta');
+  const T = { ...base, colpi: { a: R.scriviSonar(1, 0) + R.scriviColpo(1, 99), b: '' } }, q = R.svolgi(T); assert.equal(q.log.length, 1, 'senza diritto non conta'); assert.equal(q.turno, 'b');
+  const U = { ordine: ['a', 'b'], flotte: { a: A, b: A }, colpi: { a: '', b: '' } }; assert.equal(R.puoSonar(seq(null, U, 'a', [80, 81, 99]), U.ordine, 'b'), 'no', 'una nave in meno non basta in due');
+});
+test('sonar in tre: basta una nave in meno; il computer usa quello che ha visto', () => {
+  const S = { ordine: ['a', 'b', 'c'], flotte: { a: A, b: A, c: A }, colpi: { a: R.scriviColpo(1, 80) + R.scriviColpo(1, 81) + R.scriviColpo(1, 99), b: '', c: '' } }, r = R.svolgi(S);
+  assert.equal(r.turno, 'b'); assert.equal(R.puoSonar(r, S.ordine, 'b'), 'si');
+  S.colpi.b = R.scriviSonar(2, 0); const s = R.svolgi(S); assert.equal(R.mossaComputer(s.M.c, () => .9, s.sonar.b), 0);
+  for (let k = 0; k < 60; k++) { const c = R.mossaComputer(s.M.a, Math.random, { zona: R.zonaSonar(44), trovate: [] }); assert.ok(!R.zonaSonar(44).includes(c), 'non spara dove sa che è vuoto'); }
+});
+test('torneo: punti sommati, premio a chi vince, ordine e assenti', () => {
+  const t = R.torneo([[['a', 84.7, 1], ['b', 15.3, 0]], [['a', 40.2, 0], ['b', 59.8, 1]]], ['b', 'a']);
+  assert.deepEqual(t.map(q => [q.p, q.totale, q.vinte]), [['a', 145, 1], ['b', 95, 1]]); assert.deepEqual(t[0].parziali, [105, 40]);
+  assert.deepEqual(R.torneo([[['a', 50, 1]]], ['a', 'z'])[1].parziali, [null]);
+});
+test('telecronaca: ogni frase esiste, i momenti importanti ci sono, vince sempre chi prende più punti nel torneo', async () => {
+  const { telecronaca } = await import('../js/cronaca.js'), { tutte } = await import('../js/copione.js'), T = tutte(), conta = {}; let eventi = 0, dette = 0, meglio = 0, lunghe = 0; const N = 24;
+  for (let g = 0; g < N; g++) {
+    const ids = ['a', 'b', 'c', 'd'].slice(0, 2 + g % 3), S = { ordine: ids, flotte: {}, colpi: {} }; ids.forEach(p => { S.flotte[p] = R.flottaCasuale(); S.colpi[p] = ''; }); let r = R.svolgi(S);
+    while (!r.finita) { const p = r.turno, b = R.bersaglioConsigliato(r.M, ids.filter(q => q !== p && r.M[q].vivo)); S.colpi[p] += R.puoSonar(r, ids, p) === 'si' ? R.scriviSonar(ids.indexOf(b), R.sonarComputer(r.M[b])) : R.scriviColpo(ids.indexOf(b), R.mossaComputer(r.M[b])); r = R.svolgi(S); }
+    for (let k = 1; k <= r.log.length; k++) {
+      const log = r.log.slice(0, k), l = telecronaca({ ordine: ids, log, C: R.corsa(ids, log), M: R.svolgi({ ...S, fino: k }).M, tinta: p => ids.indexOf(p), nome: p => 'Massimiliano'.slice(0, 12), io: 'a', finita: k === r.log.length });
+      assert.ok(l.length <= 2); eventi++; if (l.length) dette++; for (const f of l) { assert.ok(T[f.voce], 'manca ' + f.voce); conta[f.voce.split('.')[0]] = (conta[f.voce.split('.')[0]] || 0) + 1; if ((f.testo || '').length > 42) lunghe++; }
+    }
+    const c = R.corsa(ids, r.log), t = R.torneo([ids.map(p => [p, c.serie[p].at(-1), +(p === r.vince)])], ids); if (t[0].p === r.vince) meglio++;
+  }
+  console.log(`telecronaca: parla in ${(dette / eventi * 100).toFixed(0)}% degli eventi`, JSON.stringify(conta)); assert.equal(meglio, N); assert.equal(lunghe, 0);
+  for (const k of ['testa', 'comanda', 'rimonta', 'raffica', 'sonar', 'fuori', 'sola', 'uno', 'secca', 'colpito', 'acqua']) assert.ok(conta[k], 'mai detto: ' + k); assert.ok(dette / eventi > .3 && dette / eventi < .75);
+});
