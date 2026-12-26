@@ -12,6 +12,7 @@ export const DI_COLORE = {
   rimonta: q => `Incredibile! ${grande(q)} era ultimo, e adesso è primo!`,
   raffica: q => `${grande(q)} non sbaglia più un colpo!`,
   sonar: q => `${grande(q)} accende il sonar!`,
+  rientra: q => `${grande(q)} è tornato in battaglia!`,
   fuori: q => `${grande(q)} è affondato. Fuori dai giochi!`,
   vince: q => `Ha vinto ${q}! Che battaglia!`,
   torneo: q => `Nel torneo comanda ${q}!`,

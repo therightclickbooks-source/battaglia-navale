@@ -92,10 +92,13 @@ export function leggiColpi(s) {
 
 /**
  * Svolge la partita. ordine: id dei giocatori nell'ordine di turno. flotte: {id: flotta|null}.
- * colpi: {id: testo}. fuori: [[id, dopoQuantiColpi]]. ancora: chi colpisce spara di nuovo.
+ * colpi: {id: testo}. ancora: chi colpisce spara di nuovo.
+ * fuori: [[id, dopoQuantiColpi, quale, ordine]]: quale = 0 la prima volta che esce, 1 la seconda, eccetera. rientri: {id: [[dopoQuantiColpi, ordine], …]}.
+ * ordine: quante uscite e quanti rientri si conoscevano già; decide che cosa viene prima quando succedono tra due stessi colpi.
+ * Chi rientra ritrova la flotta com'era. Una battaglia chiusa perché erano usciti gli altri riprende; una vinta affondando tutti no.
  * fino: fermati dopo tanti eventi (serve per animarli uno alla volta).
  */
-export function svolgi({ ordine, flotte, colpi, fuori = [], ancora = true, fino = Infinity }) {
+export function svolgi({ ordine, flotte, colpi, fuori = [], rientri = {}, ancora = true, fino = Infinity }) {
   const M = {}, pos = {}, liste = {}, log = [], sonar = {};
   for (const p of ordine) {
     const mappa = new Int8Array(100).fill(-1);
@@ -104,19 +107,26 @@ export function svolgi({ ordine, flotte, colpi, fuori = [], ancora = true, fino 
     pos[p] = 0;
     liste[p] = leggiColpi(colpi[p] || '');
   }
-  const uscite = new Map();
-  for (const [p, a] of fuori) if (M[p]) uscite.set(p, Math.min(a, uscite.get(p) ?? Infinity));
-  const inOrdine = [...uscite].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
+  const passi = []; // uscite e rientri di ciascuno, alternati e mai all'indietro
+  for (const p of ordine) for (let k = 0, da = 0, o = -1; ; k++) {
+    const u = fuori.filter(e => e[0] === p && (e[2] || 0) === k).sort((x, y) => x[1] - y[1] || (x[3] || 0) - (y[3] || 0))[0]; if (!u) break;
+    passi.push({ p, i: 2 * k, a: da = Math.max(da, u[1]), o: o = Math.max(o + 1, u[3] || 0) });
+    const q = rientri[p]?.[k]; if (!q) break;
+    passi.push({ p, i: 2 * k + 1, a: da = Math.max(da, q[0]), o: o = Math.max(o + 1, q[1] || 0) });
+  }
+  passi.sort((x, y) => x.a - y.a || x.o - y.o || (x.p < y.p ? -1 : 1));
 
   let t = 0, n = 0, turno = null, vince = null, finita = false;
   const passa = () => { t = (t + 1) % ordine.length; };
 
   giro: for (;;) {
-    for (const [p, a] of inOrdine) {
-      if (a > n || !M[p].vivo) continue;
+    const chiusa = log.at(-1)?.elimina && ordine.filter(p => M[p].vivo).length < 2;
+    while (!chiusa && passi.length && passi[0].a <= n) {
+      const { p, i } = passi[0], m = M[p], esce = i % 2 === 0;
+      if (esce ? !m.vivo : !m.ritirato || !flotte[p] || m.vite.every(v => v === 0)) { passi.shift(); continue; }
       if (log.length >= fino) break giro;
-      M[p].vivo = false; M[p].ritirato = true;
-      log.push({ tipo: 'esce', da: p });
+      passi.shift(); m.vivo = !esce; m.ritirato = esce;
+      log.push({ tipo: esce ? 'esce' : 'rientra', da: p });
     }
     const vivi = ordine.filter(p => M[p].vivo);
     if (vivi.length < 2) { finita = true; vince = vivi[0] ?? null; turno = null; break; }
@@ -179,7 +189,7 @@ export function corsa(ordine, log) {
   for (const e of log) {
     if (e.tipo === 'sonar') continue; // guardare non è sparare: la regata resta ferma
     const v = voci[e.da];
-    if (e.tipo === 'esce') v.vivo = false;
+    if (e.tipo === 'esce' || e.tipo === 'rientra') v.vivo = e.tipo === 'rientra';
     else {
       const colto = e.esito !== 'acqua';
       v.spari++; v.forma = v.forma * .6 + (colto ? .4 : 0); v.ultimi = [...v.ultimi, colto].slice(-5);

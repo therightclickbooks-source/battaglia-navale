@@ -31,6 +31,17 @@ La condizione sulle navi viene dalle simulazioni: se bastasse essere ultimi lo a
 ## Il torneo
 Chi crea la stanza sceglie 1, 3 o 5 battaglie. Ogni battaglia vale i punti finali della regata, arrotondati, più 20 a chi vince (`PREMIO`). I risultati viaggiano con la stanza, quindi restano anche ricaricando la pagina. Con 1 è una sfida singola: niente somma, e alla fine c'è la rivincita. In partita la riga sotto il titolo dice sempre quale delle due si sta giocando. La scelta c'è anche contro Nemo.
 
+## Uscire e rientrare
+Il posto di chi esce resta suo. Si rientra in qualunque momento, con flotta, colpi e punti com'erano:
+- dallo stesso telefono, con "Rientra nella partita" nella prima pagina, oppure scrivendo il codice;
+- da un altro telefono o browser, con il codice o il link: se il nome è lo stesso si torna al proprio posto, altrimenti si tocca il proprio nome nell'elenco.
+
+Quando tocca a chi manca, gli altri possono aspettare, rimandare il link o andare avanti senza (subito se è uscito dal pulsante, dopo 40 secondi se è sparito). Chi è stato escluso o si è arreso può tornare finché la battaglia non è stata vinta per affondamento. Se in due la battaglia si era chiusa per abbandono, il rientro la riapre.
+
+Chi manca non blocca il torneo: la battaglia dopo parte con chi c'è, e lui rientra a quella successiva con i punti che aveva. Se c'è un posto libero, un giocatore nuovo entra allo stesso modo.
+
+Lo stesso posto aperto su due pagine vale per l'ultima aperta. Chiunque abbia il codice può sedersi al posto di chi manca: è un gioco tra amici, non c'è password.
+
 ## La telecronaca
 `js/cronaca.js` decide che cosa dire dopo ogni colpo, `js/copione.js` contiene le frasi, `js/voce.js` le fa sentire. I giocatori si chiamano con il colore delle navi, perché la voce è registrata e non conosce i nomi; a schermo compare il nome. Il pulsante in alto passa da voce e suoni, a solo suoni, a silenzio.
 

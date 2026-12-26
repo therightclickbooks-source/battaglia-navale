@@ -16,6 +16,7 @@ const MEM = {
   leggi(k, dove = 'localStorage') { try { return JSON.parse(window[dove].getItem('bn-' + k)); } catch { return null; } },
   scrivi(k, v, dove = 'localStorage') { try { v == null ? window[dove].removeItem('bn-' + k) : window[dove].setItem('bn-' + k, JSON.stringify(v)); } catch { /* memoria non disponibile */ } },
 };
+const SEGNI = 'abcdefghijkmnpqrstuvwxyz23456789';
 const casuale = (n, da) => Array.from(crypto.getRandomValues(new Uint32Array(n)), x => da[x % da.length]).join('');
 const pulito = s => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/g, '').trim().slice(0, 12) || 'Marinaio';
 const FRECCIA = '<svg viewBox="0 0 24 24"><path d="M15 4L7 12L15 20"/></svg>';
@@ -69,14 +70,14 @@ $('e-codice').oninput = e => {
 $('crea').querySelector('form').onsubmit = e => {
   e.preventDefault(); if ($('crea').dataset.solo) return apriLivrea({ azione: 'Disponi le navi', torna: 'crea' }, () => giocaSolo({ t: quante(), ancora: $('c-ancora').checked }));
   const nome = pulito($('c-nome').value); MEM.scrivi('nome', nome);
-  const p = casuale(8, 'abcdefghijkmnpqrstuvwxyz23456789');
+  const p = casuale(8, SEGNI);
   apriLivrea({ azione: 'Crea la stanza', torna: 'crea' }, () => avvia({ codice: casuale(5, LETTERE), S: nuovoStato(p, nome), stanza: { rv: 1, k: p, max: +document.querySelector('[name=quanti]:checked').value, ancora: $('c-ancora').checked, g: 1, ord: null, t: quante(), tor: [] } }));
 };
 $('entra').querySelector('form').onsubmit = e => {
   e.preventDefault(); const nome = pulito($('e-nome').value), c = $('e-codice').value;
   if (c.length !== 5 || [...c].some(l => !LETTERE.includes(l))) { $('e-errore').textContent = 'Il codice ha cinque lettere, senza vocali. Ricontrollalo.'; return; }
-  MEM.scrivi('nome', nome);
-  apriLivrea({ azione: 'Entra nella stanza', torna: 'entra' }, () => avvia({ codice: c, S: nuovoStato(casuale(8, 'abcdefghijkmnpqrstuvwxyz23456789'), nome), stanza: null }));
+  MEM.scrivi('nome', nome); const d = recente(MEM.leggi('partita3')); if (d?.codice === c && d.S.n.toLowerCase() === nome.toLowerCase()) return riprendi(d); // questo telefono il posto ce l'ha già
+  avvia({ codice: c, S: nuovoStato(casuale(8, SEGNI), nome), stanza: null, osserva: 'stanza' });
 };
 
 // ───────────────────────── colore e bandiera ─────────────────────────
@@ -88,12 +89,12 @@ let scelta = livrea();
 $('l-tinte').innerHTML = SQUADRE.map((c, i) => `<label><input type="radio" name="tinta" value="${i}"><i style="--c:${c.a}"></i></label>`).join('');
 $('l-bandiere').innerHTML = ELENCO.map(b => `<label><input type="radio" name="bandiera" value="${b}" aria-label="${nomeStendardo(b)}">${stendardo(b)}</label>`).join('');
 /** occupate: Map tinta → nome di chi la usa già. */
-function apriLivrea({ azione, torna, attuale, occupate = new Map() }, fatto) {
+function apriLivrea({ azione, torna, attuale, occupate = new Map(), lascia }, fatto) {
   scelta = { ...(attuale || livrea()) };
   $('l-tinte').querySelectorAll('input').forEach((o, i) => { const chi = occupate.get(i); o.disabled = chi != null; o.checked = i === scelta.t; o.setAttribute('aria-label', SQUADRE[i].nome + (chi ? `, già di ${chi}` : '')); });
   $('l-bandiere').querySelectorAll('input').forEach(o => { o.checked = o.value === scelta.b; });
   $('l-via').textContent = azione; disegnaLivrea(); vai('livrea');
-  $('livrea').querySelector('.indietro').onclick = () => { if (torna === 'casa') togliCancelletto(); vai(torna); };
+  $('livrea').querySelector('.indietro').onclick = () => { lascia?.(); if (torna === 'casa') togliCancelletto(); vai(torna); };
   $('livrea').querySelector('form').onsubmit = e => { e.preventDefault(); MEM.scrivi('livrea', scelta); fatto(scelta); };
 }
 function disegnaLivrea() { $('l-scena').innerHTML = scena(SQUADRE[scelta.t].a, scelta.b); $('l-nome').textContent = nomeStendardo(scelta.b); }
@@ -103,10 +104,12 @@ function togliCancelletto() { if (location.hash) history.replaceState(null, '', 
 
 // ───────────────────────── stato condiviso ─────────────────────────
 // S è quello che pubblico io: p id, n nome, r revisione, g numero di partita, f flotta, c colpi sparati,
-// x giocatori usciti [[id, dopo quanti colpi]], w partita successiva che accetto, u ho lasciato, t tinta delle navi, b bandiera, s stanza.
+// x giocatori esclusi o arresi [[id, dopo quanti colpi, quale volta, ordine]], q i miei rientri [[dopo quanti colpi, ordine]], w partita successiva che accetto,
+// u sono uscito (2: posso tornare, 1: ho finito), a aspetto la prossima battaglia, d la pagina che mi rappresenta, t tinta, b bandiera, s stanza.
 
-const nuovoStato = (p, n) => ({ v: 1, p, n, r: 1, g: 0, f: null, c: '', x: [], w: 0, u: 0, ...livrea() });
+const nuovoStato = (p, n) => ({ v: 1, p, n, r: 1, g: 0, f: null, c: '', x: [], q: [], w: 0, u: 0, a: 0, d: '', ...livrea() });
 
+const naturale = n => Number.isInteger(n) && n >= 0;
 function sano(o) { // i dati arrivano da altri telefoni: si accetta solo la forma prevista
   if (!o || o.v !== 1 || typeof o.p !== 'string' || !/^[a-z0-9]{3,12}$/.test(o.p) || !Number.isInteger(o.r)) return null;
   const s = o.s, id = x => typeof x === 'string' && /^[a-z0-9]{3,12}$/.test(x);
@@ -117,8 +120,9 @@ function sano(o) { // i dati arrivano da altri telefoni: si accetta solo la form
   return {
     v: 1, p: o.p, n: pulito(o.n), r: o.r, g: o.g | 0, f: R.valida(o.f) ? o.f : null,
     c: typeof o.c === 'string' && /^([0-7]\d\d){0,400}$/.test(o.c) ? o.c : '',
-    x: Array.isArray(o.x) ? o.x.filter(e => Array.isArray(e) && id(e[0]) && Number.isInteger(e[1]) && e[1] >= 0).slice(0, 8) : [],
-    w: o.w | 0, u: o.u ? 1 : 0, t: tintaBuona(o.t) ? o.t : null, b: typeof o.b === 'string' && esiste(o.b) ? o.b : null, s: stanza,
+    x: Array.isArray(o.x) ? o.x.filter(e => Array.isArray(e) && id(e[0]) && naturale(e[1]) && naturale(e[2]) && naturale(e[3])).slice(0, 40) : [],
+    q: Array.isArray(o.q) ? o.q.filter(e => Array.isArray(e) && naturale(e[0]) && naturale(e[1])).slice(0, 40) : [], a: o.a ? 1 : 0, d: typeof o.d === 'string' && /^[a-z0-9]{1,8}$/.test(o.d) ? o.d : '',
+    w: o.w | 0, u: [1, 2].includes(o.u) ? o.u : 0, t: tintaBuona(o.t) ? o.t : null, b: typeof o.b === 'string' && esiste(o.b) ? o.b : null, s: stanza,
   };
 }
 function migliore(a, b) { // tra due versioni della stanza vince la più recente; a parità decide l'ordine alfabetico, uguale per tutti
@@ -128,24 +132,37 @@ function migliore(a, b) { // tra due versioni della stanza vince la più recente
   return JSON.stringify(a) <= JSON.stringify(b) ? a : b;
 }
 
-async function avvia({ codice, S, stanza, ripresa = false }) {
-  const g = G = { tipo: 'rete', codice, S, stanza, P: new Map(), arrivi: [], linea: [0, 3], visti: 0, firma: '', vista: null, da: Date.now(), ripresa };
+/** osserva: 'stanza' = guardo chi c'è prima di sedermi; 'posto' = torno al mio posto e prima leggo che cosa è successo. Finché osservo non pubblico niente. */
+async function avvia({ codice, S, stanza, osserva = null }) {
+  S.d = casuale(6, SEGNI);
+  const g = G = { tipo: 'rete', osserva, preso: 0, codice, S, stanza, P: new Map(), arrivi: [], linea: [0, 3], visti: 0, firma: '', vista: null, da: Date.now() };
   vai('sala'); disegnaSala();
   try {
-    const rete = await apriRete(codice, S.p, {
+    const rete = await apriRete(codice, osserva === 'stanza' ? null : S.p, {
       stato(id, dati, vivo) {
         if (G !== g) return;
         const st = sano(dati); if (!st || st.p !== id || id === g.S.p) return;
-        const era = g.P.get(id); if (era?.st && era.st.r >= st.r) return;
+        const era = g.P.get(id), prima = era?.st, mancava = prima && !presente(id); if (prima && prima.r >= st.r) return;
         g.P.set(id, { st, seen: vivo ? Date.now() : era?.seen || 0 });
+        if (prima && vivo && !g.osserva && !g.finito && g.stanza?.ord?.includes(id)) {
+          if (st.u === 2 && !prima.u && g.fase === 'gioco' && g.R?.turno !== id) avviso(`${st.n} esce un momento: può rientrare con il codice ${g.codice}`);
+          else if (!st.u && mancava && st.d !== prima.d) { avviso(`${st.n} torna in gioco`); suona('arriva'); }
+        }
         if (!g.arrivi.includes(id)) g.arrivi.push(id);
         aggiorna();
       },
       visto(id) { if (G !== g) return; const q = g.P.get(id); if (q) { const era = presente(id); q.seen = Date.now(); if (!era) aggiorna(); } },
       linea(n, t) { if (G !== g) return; g.linea = [n, t]; aggiorna(); },
+      doppio(dati) { // il mio posto, scritto da un'altra pagina: prima di sedermi lo leggo, dopo vuol dire che gioco altrove
+        const st = sano(dati); if (G !== g || !st || st.p !== g.S.p) return;
+        if (st.r < g.S.r || (st.r === g.S.r && !g.osserva)) return; // copia vecchia
+        if (g.osserva) { adotta(st); aggiorna(); }
+        else if (Date.now() - g.preso < 4000) { adotta(st); pubblica(); aggiorna(); }
+        else cedi();
+      },
     });
     if (G !== g) return rete.chiudi();
-    g.rete = rete; pubblica(); aggiorna(); luceAccesa();
+    g.rete = rete; if (!g.osserva) pubblica(); aggiorna(); luceAccesa();
   } catch (e) { console.error(e); if (G === g) { G = null; vai('casa'); avviso(e.message?.startsWith('Questa') ? e.message : 'Collegamento non riuscito. Riprova.'); } }
 }
 
@@ -153,12 +170,12 @@ function pubblica() {
   if (!G) return; G.S.r++; G.S.s = G.stanza;
   if (G.tipo === 'rete') { G.rete?.pubblica(structuredClone(G.S)); salva(); }
 }
-function salva() { const d = { codice: G.codice, S: G.S, stanza: G.stanza, t: Date.now() }; MEM.scrivi('partita2', d); MEM.scrivi('partita2', d, 'sessionStorage'); }
-function dimentica() { MEM.scrivi('partita2', null); MEM.scrivi('partita2', null, 'sessionStorage'); }
+function salva() { const d = { codice: G.codice, S: G.S, stanza: G.stanza, t: Date.now() }; MEM.scrivi('partita3', d); MEM.scrivi('partita3', d, 'sessionStorage'); }
+function dimentica() { MEM.scrivi('partita3', null); MEM.scrivi('partita3', null, 'sessionStorage'); }
 const io = () => G.S.p;
 const statoDi = p => p === io() ? G.S : G.P.get(p)?.st;
 const nomeDi = p => statoDi(p)?.n || 'Marinaio';
-const presente = p => p === io() || G.tipo === 'solo' || Date.now() - (G.P.get(p)?.seen || 0) < ASSENTE;
+const presente = p => p === io() || G.tipo === 'solo' || !statoDi(p)?.u && Date.now() - (G.P.get(p)?.seen || 0) < ASSENTE;
 const flottaDi = p => { const s = statoDi(p); return s && s.g === G.stanza.g ? s.f : null; };
 const colpiDi = p => { const s = statoDi(p); return s && s.g === G.stanza.g ? s.c : ''; };
 /** Il colore di ciascuno: quello scelto se è libero, altrimenti il primo libero. La precedenza è uguale su tutti i telefoni. */
@@ -170,7 +187,7 @@ function tinte() {
   }
   return m;
 }
-const coloreDi = p => SQUADRE[tinte().get(p) ?? 0].a;
+const coloreDi = p => SQUADRE[tinte().get(p) ?? statoDi(p)?.t ?? 0].a;
 const bandieraDi = p => statoDi(p)?.b || FANTASIA[Math.max(0, (G.stanza?.ord || []).indexOf(p))];
 function sistemaTinta() { // due persone con lo stesso colore: chi cede tiene quello nuovo e viene avvisato
   if (G.tipo === 'solo' || !G.stanza.ord.every(statoDi)) return;
@@ -183,40 +200,118 @@ function usciti() {
   return l;
 }
 
+const rientriDi = p => { const s = statoDi(p); return s && s.g === G.stanza.g ? s.q : []; };
+/** Quante uscite e quanti rientri ci sono stati finora: numera il prossimo. */
+const passaggi = () => new Set(usciti().map(e => e[0] + e[2])).size + [io(), ...G.P.keys()].reduce((n, p) => n + rientriDi(p).length, 0);
+/** Chi in questo momento è fuori dalla battaglia: escluso o arreso, e non ancora rientrato. */
+const fuoriOra = () => new Set(usciti().filter(e => (e[2] || 0) >= rientriDi(e[0]).length).map(e => e[0]));
+
+// ───────────────────────── rientro ─────────────────────────
+
+function adotta(st) { const { s, ...mio } = st; Object.assign(G.S, mio, { d: G.S.d, u: 0 }); G.stanza = migliore(G.stanza, s); }
+/** Si ascolta un attimo, perché tutti abbiano il tempo di farsi vivi, e poi si decide. */
+function assesta() {
+  const g = G; if (g.timer || !['stanza', 'posto'].includes(g.osserva) || !(g.osserva === 'posto' ? g.linea[0] : g.stanza)) return;
+  g.timer = setTimeout(() => { g.timer = 0; if (G === g) decidi(); }, 1200);
+}
+function decidi() {
+  const g = G, z = g.stanza; if (g.osserva === 'posto') return siediti();
+  if (g.osserva !== 'stanza') return;
+  const d = recente(MEM.leggi('partita3')); // il posto ricordato da questo telefono, se nel frattempo non è di un'altra scheda aperta
+  if (z.ord && d?.codice === g.codice && z.ord.includes(d.S.p) && !presente(d.S.p) && statoDi(d.S.p)) return prendi(d.S.p);
+  if (!z.ord) { // la partita non è cominciata: si sceglie la nave e si entra
+    g.osserva = 'livrea'; const occupate = new Map([...g.P].filter(([p]) => presente(p)).map(([p, q]) => [q.st.t, nomeDi(p)]));
+    return apriLivrea({ azione: 'Entra nella stanza', torna: 'entra', occupate, lascia: () => { g.rete?.chiudi(); G = null; } }, l => { if (G !== g) return; Object.assign(g.S, l); if (!g.stanza.ord) return siediti(); g.osserva = 'stanza'; vai('sala'); decidi(); });
+  }
+  const mancano = z.ord.filter(p => !statoDi(p)); g.giri = (g.giri || 0) + 1;
+  if (mancano.length && g.giri < 4) { mancano.forEach(p => g.rete?.chiedi(p)); return assesta(); }
+  const miei = posti().filter(q => q.libero && q.nome.toLowerCase() === g.S.n.toLowerCase());
+  if (miei.length === 1) return prendi(miei[0].p); // il nome è quello di chi manca: è lui
+  g.osserva = 'scelta'; vai('rientro'); disegnaRientro();
+}
+/** I posti di questa partita: chi è in battaglia adesso e chi ha giocato quelle prima. */
+const posti = () => [...new Set([...G.stanza.ord, ...G.stanza.tor.flatMap(b => b.map(q => q[0]))])].filter(statoDi).map(p => ({ p, nome: nomeDi(p), libero: !presente(p) }));
+const postiLiberi = () => { const via = fuoriOra(); return G.stanza.max - G.stanza.ord.filter(p => !(statoDi(p)?.u === 1 || via.has(p) && !presente(p))).length; };
+function siediti() {
+  const g = G, z = g.stanza; g.osserva = null; g.preso = Date.now(); g.ripresa = !!z?.ord?.includes(io()); g.S.u = 0;
+  if (g.ripresa) avviso(`Di nuovo a bordo, ${g.S.n}!`);
+  g.rete.diventa(io()); vai('sala'); pubblica(); aggiorna();
+}
+function prendi(p) {
+  const { s, ...suo } = structuredClone(G.P.get(p).st); G.S = { ...suo, d: G.S.d }; G.P.delete(p); G.arrivi = G.arrivi.filter(q => q !== p); siediti();
+}
+function cedi() { // lo stesso posto su due pagine: vale l'ultima aperta
+  G.rete.chiudi(); G = null; MEM.scrivi('partita3', null, 'sessionStorage'); riordina(); avviso('Il tuo posto è aperto su un altro telefono o in un’altra scheda');
+}
+function disegnaRientro() {
+  const z = G.stanza, l = posti(), liberi = l.filter(q => q.libero), entro = postiLiberi() > 0;
+  $('r-testo').textContent = (z.t > 1 ? `Battaglia ${z.tor.length + 1} di ${z.t}, già cominciata. ` : 'La battaglia è già cominciata. ') + (liberi.length ? 'Tocca il tuo nome e riprendi da dove eri.' : 'I posti sono tutti occupati.');
+  const k = l.map(q => q.p + q.libero + q.nome).join(); if ($('r-posti').dataset.k !== k) {
+    $('r-posti').dataset.k = k;
+    $('r-posti').replaceChildren(...l.map(({ p, nome, libero }) => {
+      const b = document.createElement('button'), t = document.createElement('span'), s = document.createElement('small'); b.disabled = !libero; b.innerHTML = stendardo(bandieraDi(p));
+      s.textContent = libero ? 'Riprendi questo posto' : 'Sta giocando'; t.append(nome, s); const o = immagineNave(1, 0, 60, coloreDi(p), false, bandieraDi(p)), c = document.createElement('canvas'); c.width = o.width; c.height = o.height; c.getContext('2d').drawImage(o, 0, 0);
+      b.append(t, c); b.onclick = () => { if (G?.osserva === 'scelta' && !presente(p)) prendi(p); }; return b;
+    }));
+  }
+  $('r-nuovo').hidden = !entro;
+  $('r-nota').textContent = liberi.length < l.length ? 'Se il tuo nome è tra chi sta giocando, chiudi il gioco dove lo avevi aperto: il posto si libera in pochi secondi.' : '';
+}
+$('r-nuovo').onclick = () => { const g = G; g.osserva = 'livrea'; apriLivrea({ azione: 'Entro alla prossima battaglia', torna: 'entra', lascia: () => { g.rete?.chiudi(); G = null; } }, l => { if (G !== g) return; Object.assign(g.S, l); siediti(); }); };
+$('rientro').querySelector('.indietro').onclick = () => esci();
+
+/** Sono qui ma risulto fuori dalla battaglia: se si può, torno con la flotta com'era. Vero se qualcosa è cambiato. */
+function provaRientro() {
+  const z = G.stanza; if (G.tipo !== 'rete' || document.visibilityState === 'hidden' || !z?.ord?.includes(io())) return false;
+  const via = fuoriOra(); if (!via.has(io()) || !z.ord.every(p => via.has(p) || statoDi(p)?.g === z.g)) return false;
+  let n = 0;
+  if (z.ord.every(p => via.has(p) || flottaDi(p))) {
+    const r = dati(); n = r.n; if (r.finita && r.log.at(-1)?.elimina) return false;
+    if (G.S.f ? !r.M[io()].ritirato || r.M[io()].vite.every(v => !v) : n > 0) return false; // affondato, oppure mai schierato e si spara già: alla prossima
+  }
+  G.S.q.push([n, passaggi()]); pubblica(); return true;
+}
+
 function fase() {
   const z = G.stanza;
   if (!z) return 'cerca';
   if (!z.ord) return 'sala';
   if (!z.ord.includes(io())) return 'piena';
-  const via = new Set(usciti().map(e => e[0]));
+  const via = fuoriOra();
   if (z.ord.filter(p => !via.has(p)).length < 2) return 'gioco';
-  if (!G.S.f) return 'posa';
+  if (!G.S.f && !via.has(io())) return 'posa';
   return z.ord.every(p => flottaDi(p) || via.has(p)) ? 'gioco' : 'attesa';
 }
 
 const dati = (fino = Infinity) => {
-  const z = G.stanza, flotte = {}, colpi = {};
-  z.ord.forEach(p => { flotte[p] = flottaDi(p); colpi[p] = colpiDi(p); });
-  return R.svolgi({ ordine: z.ord, flotte, colpi, fuori: usciti(), ancora: z.ancora, fino });
+  const z = G.stanza, flotte = {}, colpi = {}, rientri = {};
+  z.ord.forEach(p => { flotte[p] = flottaDi(p); colpi[p] = colpiDi(p); rientri[p] = rientriDi(p); });
+  return R.svolgi({ ordine: z.ord, flotte, colpi, rientri, fuori: usciti(), ancora: z.ancora, fino });
 };
 
 /** Punto unico di aggiornamento: qualunque cosa cambi, si ricalcola tutto da qui. */
 function aggiorna() {
   if (!G) return;
   for (const { st } of G.P.values()) G.stanza = migliore(G.stanza, st.s);
+  if (G.osserva) { if (G.osserva === 'scelta') disegnaRientro(); else if (G.osserva !== 'livrea') disegnaSala(); return assesta(); }
   const z = G.stanza;
   if (z && G.S.g !== z.g) { // nuova partita (o rivincita): si riparte da un mare vuoto
-    Object.assign(G.S, { g: z.g, f: null, c: '', x: [], w: 0 });
+    Object.assign(G.S, { g: z.g, f: null, c: '', x: [], q: [], w: 0 });
     G.visti = 0; G.firma = ''; G.vista = null; G.bozza = null; G.finito = false; G.mostrato = false; G.R = null; G.chiave = ''; G.ultimoTurno = null; G.bersaglio = null; G.manuale = null; G.arrivato = false; G.capo = null; G.punta = false; G.frase = null; G.sonarDetto = G.sonarAvvisato = false; taci();
     for (const d of ['fine', 'classifica']) if ($(d).open) $(d).close();
     pubblica();
   }
-  if (G.tipo === 'rete') guidaStanza();
+  const panchina = +!!(z?.ord && !z.ord.includes(io())); if (G.S.a !== panchina) { G.S.a = panchina; pubblica(); }
+  if (G.tipo === 'rete') { guidaStanza(); provaRientro(); }
   const f = fase();
   if (f !== G.fase) { const prima = G.fase; G.fase = f; cambioFase(f, prima); }
   if (f === 'cerca' || f === 'sala' || f === 'piena') return disegnaSala();
   if (f === 'posa' || f === 'attesa') sistemaTinta();
-  if (f === 'gioco') { G.R = dati(); recupera(); }
+  if (f === 'gioco') G.R = dati();
+  if (G.finito && (f !== 'gioco' || !G.R.finita)) { // era finita perché mancava qualcuno, che adesso è tornato
+    G.finito = G.mostrato = false; G.chiave = ''; G.ultimoTurno = null; if ($('fine').open) $('fine').close();
+  }
+  if (f === 'gioco') recupera();
   disegnaGioco();
 }
 
@@ -230,11 +325,17 @@ function guidaStanza() {
     return;
   }
   if (!G.finito) return;
-  const restano = z.ord.filter(p => !statoDi(p)?.u), capo = restano.find(presente);
-  if (capo === io() && restano.length > 1 && restano.every(p => statoDi(p).g === z.g && statoDi(p).w > z.g)) {
-    G.stanza = { ...z, rv: z.rv + 1, g: z.g + 1, ord: [...restano.slice(1), restano[0]], tor: prossime() }; // comincia chi prima tirava secondo
+  const { restano, nuovi } = prossimi(), qui = restano.filter(presente);
+  if (qui[0] === io() && qui.length + nuovi.length > 1 && qui.every(vuole)) {
+    G.stanza = { ...z, rv: z.rv + 1, g: z.g + 1, ord: [...restano.slice(1), restano[0], ...nuovi], tor: prossime() }; // comincia chi prima tirava secondo
     queueMicrotask(aggiorna);
   }
+}
+const vuole = p => { const s = statoDi(p); return s?.g === G.stanza.g && s.w > G.stanza.g; };
+/** Chi gioca la prossima battaglia: chi c'è, chi è uscito un momento (il posto gli resta) e chi aspetta in panchina. */
+function prossimi() {
+  const z = G.stanza, via = fuoriOra(), restano = z.ord.filter(p => statoDi(p) && statoDi(p).u !== 1 && (presente(p) || !via.has(p)));
+  return { restano, nuovi: [...G.P.keys()].filter(p => !z.ord.includes(p) && presente(p) && statoDi(p).a).slice(0, z.max - restano.length) };
 }
 function inizia() {
   const z = G.stanza, l = [io(), ...G.arrivi.filter(p => presente(p) && !statoDi(p).u)].slice(0, z.max);
@@ -263,10 +364,10 @@ function cambioFase(f, prima) {
 const linkStanza = () => location.origin + location.pathname.replace(/index\.html$/, '') + '#' + G.codice;
 function disegnaSala() {
   if (!G || G.tipo !== 'rete') return;
-  const z = G.stanza, f = z ? fase() : 'cerca', mia = z?.k === io();
+  const z = G.stanza, f = z && !G.osserva ? fase() : 'cerca', mia = z?.k === io() && !G.osserva, panca = f === 'piena' && postiLiberi() > 0;
   if (f !== 'cerca' && f !== 'sala' && f !== 'piena') return;
-  const l = z ? (mia ? [io(), ...G.arrivi] : [z.k, ...[io(), ...G.arrivi].filter(p => p !== z.k)]).filter(p => p === io() || (presente(p) && !statoDi(p)?.u)) : [io()];
-  $('s-titolo').textContent = f === 'piena' ? 'Stanza già piena' : f === 'cerca' ? 'Cerco la stanza' : !mia ? 'Sei a bordo' : l.length >= z.max ? 'Si parte' : z.max === 2 ? "Aspetto l'avversario" : 'Aspetto gli altri';
+  const l = f === 'piena' ? [...z.ord, io()] : f !== 'cerca' ? (mia ? [io(), ...G.arrivi] : [z.k, ...[io(), ...G.arrivi].filter(p => p !== z.k)]).filter(p => p === io() || p === z.k || presente(p)) : [io()];
+  $('s-titolo').textContent = panca ? 'Entri alla prossima' : f === 'piena' ? 'Stanza già piena' : G.osserva === 'posto' ? 'Torni a bordo' : f === 'cerca' ? 'Cerco la stanza' : !mia ? 'Sei a bordo' : l.length >= z.max ? 'Si parte' : z.max === 2 ? "Aspetto l'avversario" : 'Aspetto gli altri';
   if ($('s-codice').dataset.c !== G.codice) {
     $('s-codice').dataset.c = G.codice; $('s-codice').innerHTML = codiceHtml(G.codice);
     const claude = dentroClaude();
@@ -274,7 +375,7 @@ function disegnaSala() {
     ['s-invia', 's-copia', 's-qr', 's-qrtesto'].forEach(i => { $(i).hidden = claude; });
     if (!claude) { const q = qrcode(0, 'M'); q.addData(linkStanza()); q.make(); $('s-qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   }
-  $('s-torneo').textContent = !z || f === 'piena' ? '' : z.t > 1 ? `Torneo di ${z.t} battaglie, punti sommati` : 'Sfida singola';
+  $('s-torneo').textContent = f === 'cerca' ? '' : f === 'piena' && z.t > 1 ? `Torneo: ora si gioca la battaglia ${z.tor.length + 1} di ${z.t}` : z.t > 1 ? `Torneo di ${z.t} battaglie, punti sommati` : 'Sfida singola';
   $('s-invito').hidden = !mia || l.length >= z.max;
   const ul = $('s-equipaggi'); ul.replaceChildren(...l.map(p => {
     const li = document.createElement('li'); li.innerHTML = stendardo(bandieraDi(p)); li.append(nomeDi(p) + (p === io() ? ' (tu)' : ''), naveFerma(1, p)); return li;
@@ -282,7 +383,8 @@ function disegnaSala() {
   if (z && f === 'sala') for (let i = l.length; i < z.max; i++) { const li = document.createElement('li'); li.className = 'vuoto'; li.textContent = 'Posto libero'; ul.append(li); }
   $('s-inizia').hidden = !(mia && f === 'sala' && z.max > 2 && l.length >= 2 && l.length < z.max);
   const [n] = G.linea, attesa = Date.now() - G.da;
-  $('s-linea').textContent = f === 'piena' ? 'La partita è cominciata senza di te. Fatti mandare un nuovo link.'
+  $('s-linea').textContent = panca ? 'La battaglia è già cominciata. Tieni aperta questa pagina: quando finisce entri anche tu.'
+    : f === 'piena' ? 'I posti sono tutti occupati. Resta qui se qualcuno sta per uscire, oppure fatti mandare un nuovo link.'
     : !n ? (attesa > 9000 ? 'Non riesco a collegarmi. Controlla la connessione: continuo a provare.' : 'Mi collego…')
     : f === 'cerca' ? (attesa > 9000 ? 'Nessuno risponde con questo codice. Ricontrolla le lettere e chiedi al tuo amico di tenere il gioco aperto.' : 'Un attimo…')
     : mia ? 'Collegato. Tieni aperta questa pagina.' : `Collegato. ${nomeDi(z.k)} fa partire la partita quando ci siete tutti.`;
@@ -290,11 +392,13 @@ function disegnaSala() {
 $('sala').querySelector('.indietro').onclick = () => esci();
 $('s-inizia').onclick = () => inizia();
 $('s-copia').onclick = async () => { try { await navigator.clipboard.writeText(linkStanza()); avviso('Link copiato'); } catch { avviso(linkStanza()); } };
-$('s-invia').onclick = async () => {
-  const testo = 'Ti sfido a battaglia navale! Apri il link e disponi le tue navi:';
+$('s-invia').onclick = () => {
+  condividi('Ti sfido a battaglia navale! Apri il link e disponi le tue navi:');
+};
+async function condividi(testo) {
   if (navigator.share) { try { await navigator.share({ title: 'Battaglia navale', text: testo, url: linkStanza() }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   window.open('https://wa.me/?text=' + encodeURIComponent(testo + ' ' + linkStanza()), '_blank', 'noopener');
-};
+}
 
 // ───────────────────────── partita ─────────────────────────
 
@@ -334,7 +438,8 @@ function commenta() {
 }
 async function racconta(e, valida) {
   const mio = e.da === io(), chi = mio ? 'Tu' : nomeDi(e.da);
-  if (e.tipo === 'esce') { scrivi([mio ? 'Hai lasciato la partita' : `${chi} ha lasciato la partita`]); commenta(); await pausa(900); return; }
+  if (e.tipo === 'esce') { scrivi([mio ? 'Sei fuori dalla battaglia' : `${chi} lascia la battaglia`]); commenta(); await pausa(900); return; }
+  if (e.tipo === 'rientra') { scrivi([['voce', mio ? 'Sei di nuovo in battaglia!' : `${chi} torna in battaglia!`]]); suona('arriva'); commenta(); await pausa(1100); return; }
   if (G.vista !== e.a) { G.vista = e.a; disegnaGioco(); await pausa(380); if (!valida()) return; }
   const cas = R.nomeCasella(e.c), su = e.a === io() ? 'te' : nomeDi(e.a), molti = G.stanza.ord.length > 2 && !mio && e.a !== io();
   if (e.tipo === 'sonar') {
@@ -434,15 +539,16 @@ function disegnaGioco() {
   $('g-gara').textContent = z.t > 1 ? `Torneo, battaglia ${z.tor.length + 1} di ${z.t}` : 'Sfida singola';
   mare ||= new Mare($('g-tela'), { suTiro: tiro, suSonar: ascolta, suFlotta: spostata, suTocco: () => { if (G?.fase === 'gioco' && !G.anima && G.R?.turno === io() && G.vista === io()) avviso('Questo è il tuo mare: tocca quello nemico in alto'); } });
   sez.classList.toggle('posa', f === 'posa');
-  $('g-escludi').hidden = true;
+  $('g-escludi').hidden = $('g-richiama').hidden = true;
   if (f !== 'gioco') {
     sez.classList.remove('mio');
     const pronta = f === 'attesa';
     mare.modo = pronta ? 'guarda' : 'posa';
-    mare.mostra({ griglia: new Uint8Array(100), flotta: pronta ? G.S.f : G.bozza, visibile: true, affondate: [], colore: coloreDi(io()), bandiera: bandieraDi(io()), tipo: 'mio', sonar: null });
-    $('g-turno').textContent = pronta ? 'Flotta pronta' : 'Disponi le tue navi';
-    const via = new Set(usciti().map(e => e[0])), mancano = z.ord.filter(p => p !== io() && !flottaDi(p) && !via.has(p));
-    scrivi([pronta ? `Aspetto ${elenco(mancano.map(nomeDi))}` : 'Trascina per spostare, tocca per girare. Le navi non possono toccarsi.']);
+    mare.mostra({ griglia: new Uint8Array(100), flotta: pronta ? G.S.f || null : G.bozza, visibile: true, affondate: [], colore: coloreDi(io()), bandiera: bandieraDi(io()), tipo: 'mio', sonar: null });
+    $('g-turno').textContent = pronta ? (G.S.f ? 'Flotta pronta' : 'Sei in panchina') : 'Disponi le tue navi';
+    const via = fuoriOra(), mancano = z.ord.filter(p => p !== io() && !flottaDi(p) && !via.has(p));
+    const assente = mancano.find(p => !presente(p));
+    scrivi([pronta ? (via.has(io()) ? `Dispongono le navi: ${elenco(mancano.map(nomeDi))}. Tu rientri alla prossima battaglia.` : assente && Date.now() - G.da > ASSENTE ? doveSei(assente) : `Aspetto ${elenco(mancano.map(nomeDi))}`) : 'Trascina per spostare, tocca per girare. Le navi non possono toccarsi.']);
     $('g-mari').replaceChildren(); $('g-flotta').replaceChildren(); $('g-corsa').replaceChildren(); delete $('g-corsa').dataset.k; G.striscia = '';
     if (pronta) offriEsclusione(mancano);
     return;
@@ -455,22 +561,26 @@ function disegnaGioco() {
   if (mare.modo === 'guarda') mare.mira = null;
   sez.classList.toggle('mio', tocca);
   const vivo = vero.M[io()].vivo;
-  $('g-turno').textContent = vero.finita && !G.anima ? 'Partita finita' : tocca ? (z.ord.length > 2 && G.vista !== io() && vero.M[G.vista].vivo ? `Spara a ${nomeDi(G.vista)}` : 'Tocca a te: spara') : !vivo ? 'Flotta affondata' : G.anima ? (G.R.log[G.visti]?.tipo === 'sonar' ? (G.R.log[G.visti].da === io() ? 'Sonar!' : `Sonar di ${nomeDi(G.R.log[G.visti].da)}`) : r.turno === io() ? 'Fuoco!' : `Spara ${nomeDi(r.turno ?? io())}`) : `Tocca a ${nomeDi(vero.turno)}`;
+  $('g-turno').textContent = vero.finita && !G.anima ? 'Partita finita' : tocca ? (z.ord.length > 2 && G.vista !== io() && vero.M[G.vista].vivo ? `Spara a ${nomeDi(G.vista)}` : 'Tocca a te: spara') : !vivo ? (vero.M[io()].ritirato ? 'Sei in panchina' : 'Flotta affondata') : G.anima ? (G.R.log[G.visti]?.tipo === 'sonar' ? (G.R.log[G.visti].da === io() ? 'Sonar!' : `Sonar di ${nomeDi(G.R.log[G.visti].da)}`) : r.turno === io() ? 'Fuoco!' : `Spara ${nomeDi(r.turno ?? io())}`) : `Tocca a ${nomeDi(vero.turno)}`;
   striscia(r, vero);
   disegnaCorsa();
   flottiglia(G.vista, r);
-  if (!G.anima && !vero.finita && !presente(vero.turno)) { scrivi([`${nomeDi(vero.turno)} non è collegato: lo aspetto`]); offriEsclusione([vero.turno]); }
+  if (!G.anima && !vero.finita && !presente(vero.turno)) { scrivi([doveSei(vero.turno)]); offriEsclusione([vero.turno]); }
   else if (!G.anima && !G.visti) scrivi([tocca ? 'Tocca una casella del mare nemico' : `Comincia ${nomeDi(vero.turno ?? io())}`]);
   if (!G.linea[0] && G.tipo === 'rete') scrivi(['Connessione persa: mi ricollego…']);
   if (G.mostrato && !$('fine').open) mostraRiapri();
 }
 const elenco = l => l.length < 2 ? l[0] || 'gli altri' : l.slice(0, -1).join(', ') + ' e ' + l.at(-1);
 
+const doveSei = p => statoDi(p)?.u ? `${nomeDi(p)} è fuori un momento. Può rientrare con il codice ${G.codice}` : `${nomeDi(p)} non risponde. Può rientrare con il codice ${G.codice}`;
 function offriEsclusione(chi) {
-  const p = chi.find(q => Date.now() - Math.max(G.P.get(q)?.seen || 0, G.da) > SPARITO); if (!p || !G.linea[0]) return;
+  if (!G.linea[0]) return; const manca = q => Date.now() - Math.max(G.P.get(q)?.seen || 0, G.da);
+  $('g-richiama').hidden = dentroClaude() || !chi.some(q => !presente(q) && manca(q) > ASSENTE || statoDi(q)?.u);
+  const p = chi.find(q => statoDi(q)?.u || manca(q) > SPARITO); if (!p) return;
   const b = $('g-escludi'); b.hidden = false; b.textContent = `${G.stanza.ord.length === 2 ? 'Chiudi' : 'Continua'} senza ${nomeDi(p)}`;
-  b.onclick = () => { G.S.x.push([p, G.fase === 'gioco' ? G.R.n : 0]); pubblica(); aggiorna(); };
+  b.onclick = () => { G.S.x.push([p, G.fase === 'gioco' ? G.R.n : 0, rientriDi(p).length, passaggi()]); pubblica(); aggiorna(); };
 }
+$('g-richiama').onclick = () => condividi('Torna a bordo! Apri il link e riprendi il tuo posto nella battaglia:');
 
 function striscia(r, vero) {
   const nav = $('g-mari'), ord = [io(), ...G.stanza.ord.filter(p => p !== io())], chiave = G.stanza.g + ord.map(p => p + coloreDi(p) + bandieraDi(p)).join();
@@ -515,7 +625,7 @@ function disegnaCorsa() {
   G.capo = capo;
   if ($('classifica').open) mostraClassifica(c);
 }
-const raccontoDi = log => i => { const e = log[i - 1], chi = e.da === io() ? 'tu' : nomeDi(e.da); return e.tipo === 'esce' ? `${chi} lascia` : `${chi} su ${e.a === io() ? 'di te' : nomeDi(e.a)} in ${R.nomeCasella(e.c)}, ${e.esito === 'acqua' ? 'acqua' : e.esito === 'affondata' ? affondata(e.nave).toLowerCase() : 'a segno'}`; };
+const raccontoDi = log => i => { const e = log[i - 1], chi = e.da === io() ? 'tu' : nomeDi(e.da); return e.tipo === 'esce' ? `${chi} lascia` : e.tipo === 'rientra' ? `${chi} di nuovo in gioco` : `${chi} su ${e.a === io() ? 'di te' : nomeDi(e.a)} in ${R.nomeCasella(e.c)}, ${e.esito === 'acqua' ? 'acqua' : e.esito === 'affondata' ? affondata(e.nave).toLowerCase() : 'a segno'}`; };
 function cella(...x) { const td = document.createElement('td'); td.append(...x); return td; }
 function giocatore(r) { const s = document.createElement('span'); s.className = 'chi'; s.innerHTML = `<b>${r.posto}</b>${stendardo(r.bandiera)}<i style="background:${r.colore}"></i>`; const n = document.createElement('span'); n.textContent = r.nome; s.append(n); return cella(s); }
 function mostraClassifica({ k, log, n, righe } = righeCorsa()) {
@@ -530,7 +640,7 @@ function mostraClassifica({ k, log, n, righe } = righeCorsa()) {
     tr.classList.toggle('fuori', !r.vivo); tr.append(giocatore(r), cella(`${v.segno}/${v.spari}`), cella(f), cella(v.affondate), cella(Math.round(v.flotta * 100) + '%'), cella(virgola(r.punti))); return tr;
   }));
 }
-$('g-corsa').onclick = () => { if (!G?.R) return; delete $('k-dati').dataset.k; mostraClassifica(); $('classifica').showModal(); };
+$('g-corsa').onclick = () => { if (!G?.R) return; $('k-codice').textContent = G.tipo === 'rete' ? `Codice della stanza: ${G.codice}. Serve a chi esce per rientrare.` : ''; delete $('k-dati').dataset.k; mostraClassifica(); $('classifica').showModal(); };
 $('k-chiudi').onclick = () => $('classifica').close();
 
 function spostata(f, ok) { if (!ok) { suona('no'); vibra(30); return; } G.bozza = f; suona('posa'); vibra(12); disegnaGioco(); }
@@ -544,22 +654,29 @@ $('p-pronto').onclick = () => { if (!R.valida(G.bozza)) return; G.S.f = G.bozza;
 const mostraAudio = () => { $('g-audio').innerHTML = AUDIO[modo][0]; $('g-audio').setAttribute('aria-label', 'Audio: ' + AUDIO[modo][1]); };
 mostraAudio();
 $('g-audio').onclick = () => { cambiaModo(MODI[(MODI.indexOf(modo) + 1) % MODI.length]); if (modo !== 'voce') taci(); mostraAudio(); avviso(AUDIO[modo][1]); };
-$('g-esci').onclick = () => { if (G.finito) return esci(); $('esci').showModal(); };
+$('g-esci').onclick = () => {
+  if (G.finito) return esci(); const rete = G.tipo === 'rete';
+  $('x-testo').textContent = rete ? `Se esci un momento il posto resta tuo: rientri dalla prima pagina o con il codice ${G.codice}.` : 'La battaglia contro Nemo finisce qui.';
+  $('x-pausa').hidden = !rete; $('x-si').textContent = rete ? 'Mi arrendo' : 'Esco'; $('esci').showModal();
+};
+$('x-pausa').onclick = () => { $('esci').close(); esci(); };
 $('x-no').onclick = () => $('esci').close();
-$('x-si').onclick = () => { $('esci').close(); esci(); };
+$('x-si').onclick = () => { $('esci').close(); esci(true); };
 
-function esci() {
+/** Si esce sempre potendo tornare, tranne quando è finito tutto. arreso: la battaglia va avanti subito senza di me. */
+function esci(arreso = false) {
   const g = G; if (!g) return vai('casa');
-  if (g.tipo === 'rete' && g.rete) {
-    const inGioco = g.stanza?.ord?.includes(io()) && !g.finito;
-    if (inGioco) g.S.x.push([io(), g.fase === 'gioco' && g.R ? g.R.n : 0]);
-    g.S.u = 1; pubblica();
-    // a partita in corso gli altri devono poter leggere l'uscita; altrimenti si ripuliscono i server
-    const via = inGioco ? [] : [g.S.p, ...[...g.P].filter(([, q]) => q.st.u).map(([p]) => p)];
-    g.rete.chiudi(via);
-  }
-  G = null; taci(); dimentica(); togliCancelletto(); for (const d of ['fine', 'classifica']) if ($(d).open) $(d).close(); vai('casa'); lampada?.release?.().catch(() => {}); lampada = null;
+  if (g.tipo === 'rete' && g.rete && !g.osserva) {
+    const dentro = g.stanza?.ord?.includes(io()), tutto = g.finito && ultima();
+    if (dentro && arreso && !g.finito && !fuoriOra().has(io())) g.S.x.push([io(), g.fase === 'gioco' && g.R ? g.R.n : 0, g.S.q.length, passaggi()]);
+    g.S.u = tutto ? 1 : 2; pubblica();
+    // finché c'è da giocare la mia copia resta sui server, così rientro da qualunque telefono; altrimenti si ripulisce
+    g.rete.chiudi(dentro && !tutto ? [] : [io(), ...[...g.P].filter(([, q]) => q.st.u === 1).map(([p]) => p)]);
+    if (tutto) dimentica(); else MEM.scrivi('partita3', null, 'sessionStorage');
+  } else { g.rete?.chiudi(); MEM.scrivi('partita3', null, 'sessionStorage'); }
+  G = null; riordina();
 }
+function riordina() { taci(); togliCancelletto(); for (const d of ['fine', 'classifica', 'esci']) if ($(d).open) $(d).close(); vai('casa'); lampada?.release?.().catch(() => {}); lampada = null; }
 
 // ───────────────────────── fine ─────────────────────────
 
@@ -602,10 +719,10 @@ function aggiornaRivincita() {
   const b = $('f-rivincita'); if (!G) return;
   const ancora = G.stanza.t < 2 ? 'Rivincita' : ultima() ? 'Nuovo torneo' : `Battaglia ${G.stanza.tor.length + 2} di ${G.stanza.t}`;
   if (G.tipo === 'solo') { b.disabled = false; b.textContent = ancora; return; }
-  const z = G.stanza, altri = z.ord.filter(p => p !== io() && !statoDi(p)?.u);
+  const { restano, nuovi } = prossimi(), altri = [...restano.filter(p => p !== io()), ...nuovi], ci = p => vuole(p) || nuovi.includes(p);
   if (!altri.length) { b.disabled = true; b.textContent = 'Non è rimasto nessuno'; return; }
-  const voglio = G.S.w > z.g, mancano = altri.filter(p => !(statoDi(p)?.w > z.g));
-  b.disabled = voglio; b.textContent = voglio ? `Aspetto ${elenco(mancano.map(nomeDi))}…` : mancano.length < altri.length ? `${ancora}: ${elenco(altri.filter(p => !mancano.includes(p)).map(nomeDi))} ci sta` : ancora;
+  const voglio = vuole(io()), chi = altri.filter(p => !ci(p) || !presente(p)), qui = chi.filter(presente); // chi è fuori si aspetta solo se senza di lui non si può giocare
+  b.disabled = voglio; b.textContent = voglio ? `Aspetto ${elenco((qui.length ? qui : chi).map(nomeDi))}…` : chi.length < altri.length ? `${ancora}: ${elenco(altri.filter(p => !chi.includes(p)).map(nomeDi))} ci sta` : ancora;
 }
 $('f-rivincita').onclick = () => {
   if (G.tipo === 'solo') { $('fine').close(); return giocaSolo({ t: G.stanza.t, ancora: G.stanza.ancora, tor: prossime(), ord: [...G.stanza.ord].reverse(), nemo: G.P.get('computer').st, g: G.stanza.g + 1 }); }
@@ -640,27 +757,28 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 setInterval(() => { // ricontrolla presenze e attese anche quando non arriva nulla
   if (!G || G.tipo !== 'rete') return;
+  if (G.osserva) return aggiorna();
   if (['cerca', 'sala', 'piena', undefined].includes(G.fase)) { guidaStanza(); disegnaSala(); }
   else if (G.finito) { guidaStanza(); if ($('fine').open) aggiornaRivincita(); }
   else if (!G.anima) disegnaGioco();
 }, 2000);
 
 const recente = d => d?.codice && d.S && Date.now() - d.t < 6 * 3600e3 ? d : null;
-function riprendi(d) { avvia({ codice: d.codice, S: d.S, stanza: d.stanza, ripresa: true }); }
+function riprendi(d) { avvia({ codice: d.codice, S: d.S, stanza: d.stanza, osserva: 'posto' }); }
 function preparaRiprendi() {
-  const d = recente(MEM.leggi('partita2')), b = $('riprendi'); b.hidden = !d;
-  if (d) { b.textContent = `Riprendi la partita ${d.codice}`; b.onclick = () => riprendi(d); }
+  const d = recente(MEM.leggi('partita3')), b = $('riprendi'); b.hidden = !d;
+  if (d) { b.textContent = `Rientra nella partita ${d.codice}`; b.onclick = () => riprendi(d); }
   $('v-crea').className = d ? 'b2' : 'b1';
 }
 function daIndirizzo() {
   const c = location.hash.slice(1).toUpperCase(); if (!/^[A-Z]{5}$/.test(c) || [...c].some(l => !LETTERE.includes(l))) return false;
   if (G?.codice === c) return true;
-  const d = recente(MEM.leggi('partita2')); if (d?.codice === c) { riprendi(d); return true; }
+  const d = recente(MEM.leggi('partita3')); if (d?.codice === c) { riprendi(d); return true; }
   if (G) return false;
   apriEntra(c); return true;
 }
 addEventListener('hashchange', daIndirizzo);
-const qui = recente(MEM.leggi('partita2', 'sessionStorage'));
+const qui = recente(MEM.leggi('partita3', 'sessionStorage'));
 if (qui && (!location.hash || location.hash.slice(1).toUpperCase() === qui.codice)) riprendi(qui); // pagina ricaricata a metà partita
 else if (!daIndirizzo()) preparaRiprendi();
 

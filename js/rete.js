@@ -11,11 +11,14 @@ const SERVER = [
   'wss://broker.hivemq.com:8884/mqtt',
   'wss://test.mosquitto.org:8081/mqtt',
 ];
-const PREFISSO = 'battaglia-navale-v2'; // cambia quando i telefoni con la pagina vecchia non capirebbero quella nuova
+const PREFISSO = 'battaglia-navale-v3'; // cambia quando i telefoni con la pagina vecchia non capirebbero quella nuova
 
 export const dentroClaude = () => typeof window.claude?.use === 'function';
 
-/** cb: stato(id, dati, dalVivo) · visto(id) · linea(collegati, totale) */
+/**
+ * id: chi sono, oppure null se per ora guardo e basta (chi arriva con il codice prima vede chi c'è, poi si siede con diventa()).
+ * cb: stato(id, dati, dalVivo) · visto(id) · linea(collegati, totale) · doppio(dati): il mio posto pubblicato da un'altra pagina.
+ */
 export async function apriRete(codice, id, cb) {
   if (dentroClaude()) {
     const room = await window.claude.use('room').catch(() => null);
@@ -45,10 +48,10 @@ async function reteMqtt(codice, id, cb) {
   };
 
   let ultimo = null, chiusa = false;
-  const viste = new Map(); // id → revisione più alta ricevuta
+  const viste = new Map(), note = new Map(), vivi = new Map(); // id → revisione più alta ricevuta, ultimo stato, ultima volta che si è fatto vivo
   const locale = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('server');
   const fili = (locale ? locale.split(',') : SERVER).map(url => new Filo(url, `${radice}/#`, {
-    aperto: async f => { linea(); if (ultimo) f.invia(`${radice}/s/${id}`, await cifra(ultimo), true); batti(); },
+    aperto: async f => { linea(); if (ultimo) { f.invia(`${radice}/s/${id}`, await cifra(ultimo), true); batti(); } else f.invia(`${radice}/h`, await cifra({ chiama: 1 }), false); },
     chiuso: () => linea(),
     arriva: async (tema, corpo, tenuto) => {
       if (chiusa || !corpo.length) return;
@@ -56,22 +59,30 @@ async function reteMqtt(codice, id, cb) {
       if (!o || typeof o !== 'object') return;
       const [, , tipo, chi] = tema.split('/');
       if (tipo === 's') {
-        if (chi === id || o.p !== chi) return;
-        if (!tenuto) cb.visto(chi);
+        if (o.p !== chi) return;
+        if (chi === id) { if (o.d !== ultimo?.d) cb.doppio(o); return; }
+        if (!tenuto && !o.u) { vivi.set(chi, Date.now()); cb.visto(chi); }
         if ((viste.get(chi) ?? -1) >= o.r) return; // stesso messaggio arrivato da un altro server
-        viste.set(chi, o.r);
+        viste.set(chi, o.r); note.set(chi, o);
         cb.stato(chi, o, !tenuto);
       } else if (tipo === 'h') {
-        if (o.chiedi === id && ultimo) return manda(`${radice}/s/${id}`, ultimo, true);
+        if (o.chiama) return batti(); // è arrivato qualcuno: ci si fa vivi subito
+        if (o.chiedi) {
+          if (o.chiedi === id && ultimo) return manda(`${radice}/s/${id}`, ultimo, true);
+          const suo = note.get(o.chiedi); // il suo stato lo rimanda chi ce l'ha, se lui non c'è
+          if (suo && Date.now() - (vivi.get(o.chiedi) || 0) > 5000) setTimeout(() => { if (!chiusa) manda(`${radice}/s/${o.chiedi}`, note.get(o.chiedi), true); }, Math.random() * 300);
+          return;
+        }
         if (!o.p || o.p === id) return;
-        cb.visto(o.p);
+        vivi.set(o.p, Date.now()); cb.visto(o.p);
         if (o.r > (viste.get(o.p) ?? -1)) manda(`${radice}/h`, { chiedi: o.p }, false); // mi manca qualcosa: richiedilo
       }
     },
   }));
   const linea = () => { if (!chiusa) cb.linea(fili.filter(f => f.pronto).length, fili.length); };
   const manda = async (tema, o, tieni) => { const c = o ? await cifra(o) : new Uint8Array(); fili.forEach(f => f.invia(tema, c, tieni)); };
-  const batti = () => { if (ultimo && !chiusa) manda(`${radice}/h`, { p: id, r: ultimo.r }, false); };
+  // con la pagina nascosta si tace: così chi riapre il gioco da un'altra parte trova libero il suo posto
+  const batti = () => { if (ultimo && !chiusa && document.visibilityState !== 'hidden') manda(`${radice}/h`, { p: id, r: ultimo.r }, false); };
   const orologio = setInterval(batti, 4000);
   const sveglia = () => { if (document.visibilityState === 'visible') { fili.forEach(f => f.controlla()); batti(); } };
   document.addEventListener('visibilitychange', sveglia);
@@ -79,6 +90,8 @@ async function reteMqtt(codice, id, cb) {
 
   return {
     pubblica(s) { ultimo = s; return manda(`${radice}/s/${id}`, s, true); },
+    diventa(p) { id = p; },
+    chiedi(p) { manda(`${radice}/h`, { chiedi: p }, false); },
     /** pulisci: id di cui cancellare la copia rimasta sui server */
     async chiudi(pulisci = []) {
       if (chiusa) return;
@@ -180,17 +193,35 @@ function pacchetto(testa, corpo, extra = 0) {
 // ───────────────────────── Claude ─────────────────────────
 
 async function reteClaude(room, codice, id, cb) {
-  const r = await room.join(`bn2-${codice.toLowerCase()}`);
-  let presenti = [];
+  const r = await room.join(`bn3-${codice.toLowerCase()}`);
+  let presenti = [], mio = null, tenuti = '';
+  const note = new Map(), va = s => s && typeof s === 'object' && typeof s.p === 'string';
+  // qui lo stato di chi esce sparisce con lui: lo tengono gli altri, finché ci sta (4 KB per pagina)
+  const assenti = () => [...note.values()].filter(s => !presenti.some(q => q.p === s.p)), firma = () => assenti().map(s => s.p + s.r).join();
+  const annuncia = () => {
+    if (!mio) return; const tengo = [];
+    for (const s of assenti()) if (JSON.stringify([mio, ...tengo, s]).length < 3700) tengo.push(s);
+    tenuti = firma(); return r.presence({ stato: mio, tengo }).catch(() => {});
+  };
   const guarda = peers => {
-    presenti = peers.map(p => p.presence?.stato).filter(s => s && typeof s === 'object' && typeof s.p === 'string' && s.p !== id);
-    presenti.forEach(s => { cb.visto(s.p); cb.stato(s.p, structuredClone(s), true); });
+    const tutti = peers.map(p => p.presence?.stato).filter(va), doppio = tutti.find(s => s.p === id && s.d !== mio?.d);
+    presenti = tutti.filter(s => s.p !== id);
+    for (const s of peers.flatMap(p => p.presence?.tengo || []).filter(va)) {
+      if (presenti.some(q => q.p === s.p) || (note.get(s.p)?.r ?? -1) >= s.r) continue;
+      if (s.p === id) { if (s.d !== mio?.d) cb.doppio(structuredClone(s)); continue; }
+      note.set(s.p, structuredClone(s)); cb.stato(s.p, structuredClone(s), false);
+    }
+    presenti.forEach(s => { note.set(s.p, structuredClone(s)); if (!s.u) cb.visto(s.p); cb.stato(s.p, structuredClone(s), !s.u); });
+    if (doppio) cb.doppio(structuredClone(doppio));
+    if (mio && firma() !== tenuti) annuncia();
   };
   const via1 = r.onPeers(c => guarda(c.peers), () => cb.linea(0, 1));
   const via2 = r.onConnection(ok => cb.linea(ok ? 1 : 0, 1), () => cb.linea(0, 1));
-  const orologio = setInterval(() => presenti.forEach(s => cb.visto(s.p)), 4000);
+  const orologio = setInterval(() => presenti.forEach(s => { if (!s.u) cb.visto(s.p); }), 4000);
   return {
-    pubblica: s => r.presence({ stato: s }).catch(() => {}),
+    pubblica: s => { mio = s; return annuncia(); },
+    diventa(p) { id = p; note.delete(p); },
+    chiedi() {},
     async chiudi() { clearInterval(orologio); via1(); via2(); setTimeout(() => r.leave().catch(() => {}), 500); },
   };
 }
