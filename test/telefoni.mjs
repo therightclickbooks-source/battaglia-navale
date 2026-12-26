@@ -1,5 +1,5 @@
 // Prove complete con telefoni simulati (Chromium) e server di messaggi locale. Uso: node telefoni.mjs [cartella foto]
-import assert from 'node:assert/strict';
+import assert from 'node:assert/strict'; import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { sito, broker } from './server.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -13,8 +13,10 @@ async function telefono(nome, porte = [9201], calmo = true) {
   p.on('pageerror', e => errori.push(`${nome}: ${e.stack}`));
   return p;
 }
-const crea = async (p, quanti = 2) => { await p.goto(p.base); await p.click('#v-crea'); await p.fill('#c-nome', p.nome); await p.click(`label:has(#q${quanti})`); await p.click('#crea .b1'); return p.evaluate(() => __bn.G.codice); };
-const entra = async (p, cod) => { await p.goto(p.base + '#' + cod); await p.fill('#e-nome', p.nome); await p.click('#entra .b1'); };
+// colore e bandiera: p.veste = [tinta, bandiera], altrimenti quelli proposti
+const vesti = async p => { if (p.veste) { await p.click(`#l-tinte label:nth-child(${p.veste[0] + 1})`); await p.click(`#l-bandiere label:has([value=${p.veste[1]}])`); } await p.click('#l-via'); };
+const crea = async (p, quanti = 2, battaglie = 3) => { await p.goto(p.base); await p.click('#v-crea'); await p.fill('#c-nome', p.nome); await p.click(`label:has(#q${quanti})`); await p.click(`label:has(#b${battaglie})`); await p.click('#crea .b1'); await vesti(p); return p.evaluate(() => __bn.G.codice); };
+const entra = async (p, cod) => { await p.goto(p.base + '#' + cod); await p.fill('#e-nome', p.nome); await p.click('#entra .b1'); if (await p.isVisible('#livrea')) await vesti(p); };
 const inFase = (p, f, t = 12000) => p.waitForFunction(f => window.__bn?.G && __bn.fase() === f && __bn.G.fase === f, f, { timeout: t });
 const pronto = async p => { await inFase(p, 'posa'); await p.click('#p-pronto'); };
 const registro = p => p.evaluate(() => __bn.dati().log.map(e => [e.tipo, __bn.G.S.p === e.da ? '' : '', e.da, e.a, e.c, e.esito].join('/')).join(' '));
@@ -24,12 +26,42 @@ async function tocca(p, c) { const b = await p.locator('#g-tela').boundingBox(),
 // casella del mare mostrato: con colpo=true una nave, altrimenti acqua
 const cerca = (p, colpo) => p.evaluate(colpo => { const m = __bn.dati().M[__bn.G.vista]; return [...m.g.keys()].find(c => !m.g[c] && (m.mappa[c] >= 0) === colpo); }, colpo);
 async function spara(p, colpo) { await puoSparare(p); const n = await p.evaluate(() => __bn.G.S.c.length); await tocca(p, await cerca(p, colpo)); await p.waitForFunction(n => __bn.G.S.c.length > n, n, { timeout: 4000 }); }
+const puoVedere = (pp, n) => Promise.all(pp.map(p => p.waitForFunction(n => __bn.G.visti >= n && !__bn.G.anima, n, { timeout: 15000 })));
 const turno = async pp => { for (let k = 0; k < 80; k++) { for (const p of pp) if (await p.evaluate(() => { const r = __bn.dati(); return !r.finita && r.turno === __bn.G.S.p; })) return p; await attese(100); } throw new Error('nessuno ha il turno'); };
 const scatta = (p, n) => foto && p.screenshot({ path: `${foto}/${n}.png` });
 
+const nave = (p, i) => p.evaluate(i => { const m = __bn.dati().M[__bn.G.vista]; return [...m.mappa.keys()].filter(c => m.mappa[c] === i && !m.g[c]); }, i);
+const affonda = async (p, i) => { await puoSparare(p); for (const c of await nave(p, i)) { await puoSparare(p); const n = await p.evaluate(() => __bn.G.S.c.length); await tocca(p, c); await p.waitForFunction(n => __bn.G.S.c.length > n, n); } };
+const conVoce = fs.existsSync(new URL('../suoni/voci.json', import.meta.url)); // le registrazioni possono mancare: allora si prova solo il testo
+
 const PROVE = {
+  async 'sonar: arriva a chi è sotto di due navi, scopre nove caselle solo a lui, una volta'() {
+    const a = await telefono('Vito'), b = await telefono('Rosa'), cod = await crea(a); await entra(b, cod); await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
+    const x = await turno([a, b]), y = x === a ? b : a; await puoSparare(x); await x.click('#g-sonar'); assert.match(await x.textContent('#avviso'), /9 caselle, una volta a partita.*ultimo.*2 navi in meno/);
+    await affonda(x, 4); await affonda(x, 3); await spara(x, false); await puoSparare(y); await y.waitForSelector('#g-sonar.pronto'); assert.match(await y.textContent('#g-testo'), /hai il sonar/); assert.equal(await x.evaluate(() => __bn.sonar()), 'no');
+    assert.ok(!conVoce || (await y.evaluate(() => __bn.dette.filter(v => v.startsWith('tuosonar')).length)) <= 1); await y.click('#g-sonar'); await y.waitForSelector('#g-sonar.attivo'); await y.click('#g-sonar'); await y.waitForSelector('#g-sonar.pronto'); await y.click('#g-sonar');
+    const c = (await nave(y, 0))[2], colpi = await y.evaluate(() => __bn.dati().M[__bn.G.S.p].spari); for (const p of [x, y]) await p.evaluate(() => { const t = document.querySelector('#g-turno'); window.__titoli = []; new MutationObserver(() => window.__titoli.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true }); });
+    await tocca(y, c); await y.waitForFunction(() => __bn.G.S.c.length && Object.keys(__bn.dati().sonar).length); await puoVedere([a, b], await y.evaluate(() => __bn.dati().log.length)); const titoli = p => p.evaluate(() => window.__titoli); assert.ok((await titoli(y)).includes('Sonar!') && !(await titoli(y)).includes('Fuoco!')); assert.ok((await titoli(x)).some(t => t.startsWith('Sonar di ')) && !(await titoli(x)).some(t => t.startsWith('Spara '))); await uguali(a, b);
+    const s = await y.evaluate(() => { const r = __bn.dati(), s = r.sonar[__bn.G.S.p]; return { n: s.zona.length, t: s.trovate.length, turno: r.turno === __bn.G.S.p, spari: r.M[__bn.G.S.p].spari }; }); assert.equal(s.n, 9); assert.ok(s.t >= 3); assert.ok(s.turno, 'il sonar non fa perdere il turno'); assert.equal(s.spari, colpi);
+    assert.match(await y.textContent('#g-testo'), /Trovate \d caselle/); assert.match(await x.textContent('#g-testo'), /usa il sonar su di te: [A-J]\d+-[A-J]\d+/); await scatta(y, 'sonar'); await y.click('#g-sonar'); assert.match(await y.textContent('#avviso'), /una volta sola/);
+    await y.reload(); await inFase(y, 'gioco'); await puoSparare(y); assert.equal(await y.evaluate(() => __bn.sonar()), 'usato'); await spara(y, true); await uguali(a, b);
+    if (conVoce) assert.ok((await x.evaluate(() => __bn.dette)).some(v => v.startsWith('sonar.')), 'la voce annuncia il sonar');
+  },
+  async 'torneo: tre battaglie, punti sommati uguali per tutti, campione, nuovo torneo'() {
+    const a = await telefono('Elio'), b = await telefono('Nora'), cod = await crea(a); await entra(b, cod); const vince = [a, b, a]; let somma = {};
+    for (let g = 0; g < 3; g++) {
+      await Promise.all([a, b].map(p => inFase(p, 'posa'))); assert.equal(await b.textContent('#g-gara'), `Torneo, battaglia ${g + 1} di 3`); await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
+      const v = vince[g]; if (await turno([a, b]) !== v) await spara(v === a ? b : a, false); for (let i = 0; i < 17; i++) await spara(v, true);
+      await Promise.all([a, b].map(p => p.waitForSelector('#fine[open]', { timeout: 15000 }))); const t = p => p.evaluate(() => JSON.stringify(__bn.torneo().map(q => [q.p, q.totale]))); assert.equal(await t(a), await t(b)); const prima = JSON.parse(await t(a)); assert.ok(prima.every(([p, n]) => n >= (somma[p] || 0))); somma = Object.fromEntries(prima);
+      assert.equal(await v.evaluate(() => __bn.torneo().find(q => q.p === __bn.G.S.p).parziali.at(-1) > __bn.torneo().find(q => q.p !== __bn.G.S.p).parziali.at(-1)), true, 'chi vince la battaglia prende più punti');
+      if (g < 2) { assert.equal(await a.textContent('#f-rivincita'), `Battaglia ${g + 2} di 3`); if (g === 1) { await b.reload(); await b.waitForSelector('#fine[open]', { timeout: 9000 }); assert.equal(await t(a), await t(b), 'il torneo resta dopo aver ricaricato la pagina'); } await a.click('#f-rivincita'); await b.click('#f-rivincita'); }
+    }
+    assert.equal(await a.textContent('#f-titolo'), 'Campione!'); assert.equal(await b.textContent('#f-titolo'), 'Campione: Elio'); assert.ok(await a.isVisible('#f-gara')); await scatta(a, 'campione');
+    if (conVoce) await a.waitForFunction(() => __bn.dette.some(v => v.startsWith('campione.')), null, { timeout: 9000 });
+    await a.click('#f-rivincita'); await b.click('#f-rivincita'); await inFase(a, 'posa'); assert.equal(await a.textContent('#g-gara'), 'Torneo, battaglia 1 di 3');
+  },
   async 'due giocatori: partita intera, rivincita, pagina ricaricata, resa'() {
-    const a = await telefono('Marco'), b = await telefono('Giulia'), cod = await crea(a);
+    const a = await telefono('Marco'), b = await telefono('Giulia'), cod = await crea(a, 2, 1);
     await entra(b, cod); await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
     let x = await turno([a, b]); const primo = x; await spara(x, false); await attese(400); x = await turno([a, b]); assert.notEqual(x, primo, 'dopo acqua passa il turno'); await spara(x, false);
     x = await turno([a, b]); assert.equal(x, primo);
@@ -37,7 +69,7 @@ const PROVE = {
     await Promise.all([a, b].map(p => p.waitForSelector('#fine[open]', { timeout: 15000 })));
     await uguali(a, b); assert.match(await x.textContent('#f-titolo'), /Vittoria/); const y = x === a ? b : a; assert.match(await y.textContent('#f-titolo'), new RegExp('Vince ' + x.nome));
     await scatta(x, 'vittoria'); await scatta(y, 'sconfitta');
-    await a.click('#f-rivincita'); await b.waitForFunction(() => /ci sta/.test(document.querySelector('#f-rivincita').textContent), null, { timeout: 5000 }); await b.click('#f-rivincita');
+    assert.ok(!(await a.isVisible('#f-schede')), 'in una sfida singola non si parla di torneo'); assert.equal(await a.textContent('#g-gara'), 'Sfida singola'); assert.equal(await a.textContent('#f-rivincita'), 'Rivincita'); await a.click('#f-rivincita'); await b.waitForFunction(() => /ci sta/.test(document.querySelector('#f-rivincita').textContent), null, { timeout: 5000 }); await b.click('#f-rivincita');
     await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
     x = await turno([a, b]); assert.notEqual(x, primo, 'nella rivincita comincia l\'altro');
     await spara(x, true); await spara(x, false); await uguali(a, b);
@@ -81,7 +113,7 @@ const PROVE = {
     });
     const nuovo = async n => { const p = await c.newPage(); p.nome = n; p.base = 'http://localhost:8090/'; p.on('pageerror', e => errori.push(`${n}: ${e.stack}`)); return p; };
     const a = await nuovo('Tina'), b = await nuovo('Gino'), cod = await crea(a); assert.ok(!(await a.isVisible('#s-invia'))); await scatta(a, 'claude');
-    await b.goto(b.base); await b.click('#v-entra'); await b.fill('#e-nome', 'Gino'); await b.fill('#e-codice', cod); await b.click('#entra .b1');
+    await b.goto(b.base); await b.click('#v-entra'); await b.fill('#e-nome', 'Gino'); await b.fill('#e-codice', cod); await b.click('#entra .b1'); await b.click('#l-via');
     await inFase(a, 'posa'); await inFase(b, 'posa'); for (const p of [a, b]) { await p.bringToFront(); await p.click('#p-pronto'); } await inFase(a, 'gioco'); await inFase(b, 'gioco');
     const x = await turno([a, b]); await x.bringToFront(); await spara(x, true); await spara(x, false); await uguali(a, b); const y = x === a ? b : a; await y.bringToFront(); await spara(y, true); await uguali(a, b);
     await y.reload(); await inFase(y, 'gioco'); await uguali(a, b);
@@ -89,10 +121,10 @@ const PROVE = {
   async 'uscire a colpo in volo, subito o a metà esplosione, e ricominciare'() {
     const p = await telefono('Zoe', [9201], false); await p.goto(p.base);
     for (const ritardo of [0, 150, 450, 700, 1000]) {
-      await p.click('#v-solo'); await pronto(p); await inFase(p, 'gioco'); await puoSparare(p); await tocca(p, await cerca(p, ritardo % 100 === 50 || !ritardo)); await attese(ritardo);
+      await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await pronto(p); await inFase(p, 'gioco'); await puoSparare(p); await tocca(p, await cerca(p, ritardo % 100 === 50 || !ritardo)); await attese(ritardo);
       await p.click('#g-esci'); await p.click('#x-si'); assert.ok(await p.isVisible('#v-crea')); await attese(ritardo === 450 ? 900 : 60);
     }
-    await p.click('#v-solo'); await pronto(p); await spara(p, true); await puoSparare(p); assert.equal(await p.evaluate(() => __bn.G.visti >= 1 && !__bn.G.scena), true);
+    await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await pronto(p); await spara(p, true); await puoSparare(p); assert.equal(await p.evaluate(() => __bn.G.visti >= 1 && !__bn.G.scena), true);
   },
   async 'stanza inesistente, stanza piena, chi esce dalla sala'() {
     const s = await telefono('Solo'); await entra(s, 'ZZZZZ'); await s.waitForFunction(() => /Nessuno risponde/.test(document.querySelector('#s-linea').textContent), null, { timeout: 14000 });
@@ -103,7 +135,7 @@ const PROVE = {
     await e.goto('about:blank'); await entra(e, k); await d.waitForSelector('#s-inizia:not([hidden])'); await d.click('#s-inizia'); await Promise.all([inFase(d, 'posa'), inFase(e, 'posa')]);
   },
   async 'disposizione: trascina, gira, rifiuta i contatti; poi gioco da solo fino in fondo'() {
-    const p = await telefono('Lea'); await p.goto(p.base); await p.click('#v-solo'); await inFase(p, 'posa');
+    const p = await telefono('Lea'); await p.goto(p.base); await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await inFase(p, 'posa');
     await p.evaluate(() => { __bn.G.bozza = [[0, 0], [20, 0], [40, 0], [60, 0], [80, 0]]; document.querySelector('#g-tela').focus(); }); await attese(2200);
     await p.evaluate(() => 0); const b = await p.locator('#g-tela').boundingBox(), o = Math.max(15, b.width * .045), L = (b.width - o - 3) / 10, xy = c => [b.x + o + (c % 10 + .5) * L, b.y + o + ((c / 10 | 0) + .5) * L];
     await p.click('#p-mescola'); await p.evaluate(() => { __bn.G.bozza = [[0, 0], [20, 0], [40, 0], [60, 0], [80, 0]]; dispatchEvent(new Event('x')); }); await p.evaluate(() => { __bn.ridisegna(); });
@@ -116,6 +148,36 @@ const PROVE = {
     for (let k = 0; k < 150 && !(await p.evaluate(() => __bn.dati().finita)); k++) { await p.waitForFunction(() => __bn.dati().finita || (document.querySelector('#gioco.mio') && !__bn.G.anima && __bn.G.vista === 'computer'), null, { timeout: 25000 }); if (await p.evaluate(() => __bn.dati().finita)) break; await spara(p, k !== 1); }
     await p.waitForSelector('#fine[open]', { timeout: 15000 }); await p.click('#f-guarda'); await p.click('#g-mari button:last-child'); assert.ok(await p.isVisible('#g-escludi')); await scatta(p, 'guarda');
     await p.click('#g-escludi'); await p.click('#f-rivincita'); await inFase(p, 'posa');
+  },
+  async 'colori: il doppione cede, si cambia dalla disposizione, tutti vedono gli stessi'() {
+    const a = await telefono('Rita'), b = await telefono('Saro'), c = await telefono('Tea'); a.veste = [0, 'pirati']; b.veste = [0, 'italia']; c.veste = [5, 'polpo'];
+    const cod = await crea(a, 3); await entra(b, cod); await entra(c, cod); await Promise.all([a, b, c].map(p => inFase(p, 'posa')));
+    await b.waitForFunction(() => /già preso da Rita/.test(document.querySelector('#avviso').textContent), null, { timeout: 6000 });
+    const mie = p => p.evaluate(() => [__bn.G.S.t, __bn.G.S.b]); assert.deepEqual(await mie(a), [0, 'pirati']); assert.deepEqual(await mie(b), [1, 'italia']); assert.deepEqual(await mie(c), [5, 'polpo']);
+    await attese(400); await b.click('#p-livrea'); assert.ok(await b.isDisabled('#l-tinte label:nth-child(1) input')); assert.ok(await b.isDisabled('#l-tinte label:nth-child(6) input')); b.veste = [6, 'brasile']; await vesti(b); assert.ok(await b.isVisible('#p-pronto'));
+    await Promise.all([a, b, c].map(pronto)); await Promise.all([a, b, c].map(p => inFase(p, 'gioco')));
+    const viste = p => p.evaluate(() => { const o = {}; __bn.corsa().righe.forEach(r => { o[r.p] = r.colore + r.bandiera; }); return JSON.stringify(Object.entries(o).sort()); });
+    assert.equal(await viste(a), await viste(b)); assert.equal(await viste(a), await viste(c)); assert.match(await viste(a), /#5b8cffbrasile/);
+  },
+  async 'bersaglio: davanti chi ha più navi, la scelta a mano resta finché non perde una nave'() {
+    const pp = await Promise.all(['Ivo', 'Mara', 'Nino'].map(n => telefono(n))), cod = await crea(pp[0], 3); await Promise.all(pp.slice(1).map(p => entra(p, cod))); await Promise.all(pp.map(pronto)); await Promise.all(pp.map(p => inFase(p, 'gioco')));
+    const vista = p => p.evaluate(() => __bn.G.vista), id = p => p.evaluate(() => __bn.G.S.p);
+    const x = await turno(pp); await puoSparare(x); const colpito = await vista(x); await affonda(x, 4); await spara(x, false); // il primo bersaglio resta con 4 navi
+    let y = await turno(pp); await puoSparare(y); assert.notEqual(await vista(y), colpito, 'propone chi ha 5 navi'); await spara(y, false);
+    let z = await turno(pp); await puoSparare(z); assert.notEqual(await vista(z), colpito); await spara(z, false);
+    assert.equal(await turno(pp), x); await puoSparare(x); assert.notEqual(await vista(x), colpito, 'al turno dopo propone l\'altro');
+    await x.click(`#g-mari [data-p="${colpito}"]`); await puoSparare(x); assert.equal(await vista(x), colpito); assert.match(await x.textContent('#g-turno'), /^Spara a /); await spara(x, false);
+    for (const p of [y, z]) { await puoSparare(p); await spara(p, false); }
+    await puoSparare(x); assert.equal(await vista(x), colpito, 'la scelta a mano resta'); await affonda(x, 3); await spara(x, false); for (const p of [y, z]) { await puoSparare(p); await spara(p, false); }
+    await puoSparare(x); assert.notEqual(await vista(x), colpito, 'persa una nave si torna alla proposta'); assert.ok(await id(x));
+  },
+  async 'regata: si muove a ogni colpo, uguale per tutti, con i dettagli'() {
+    const pp = await Promise.all(['Pia', 'Remo', 'Sara', 'Tito'].map(n => telefono(n))), cod = await crea(pp[0], 4); await Promise.all(pp.slice(1).map(p => entra(p, cod))); await Promise.all(pp.map(pronto)); await Promise.all(pp.map(p => inFase(p, 'gioco')));
+    const punti = p => p.evaluate(() => __bn.corsa().righe.map(r => r.p + r.posto + ':' + r.punti).join()); let era = await punti(pp[0]); assert.match(era, /:50,/);
+    for (let i = 0; i < 14; i++) { const x = await turno(pp); await spara(x, i % 3 === 0); await puoVedere(pp, i + 1); const n = await Promise.all(pp.map(punti)); assert.equal(new Set(n).size, 1, 'classifiche diverse'); assert.notEqual(n[0], era); era = n[0]; }
+    await pp[1].click('#g-corsa'); assert.equal(await pp[1].locator('#k-dati tr').count(), 4); assert.equal(await pp[1].locator('#k-grafico .punta').count(), 8);
+    const g = await pp[1].locator('#k-grafico > svg').boundingBox(); await pp[1].mouse.move(g.x + g.width / 2, g.y + 60); assert.match(await pp[1].textContent('.lettura'), /^Colpo \d+: .* in [A-J]\d/); await scatta(pp[1], 'dettagli'); await pp[1].click('#k-chiudi'); assert.ok(!(await pp[1].isVisible('#classifica')));
+    const t = await turno(pp); await t.click('#g-esci'); await t.click('#x-si'); const resta = pp.filter(p => p !== t); await resta[0].waitForSelector('.corsia.fuori', { timeout: 8000 }); assert.equal(await resta[0].textContent('.corsia.fuori .posto'), '4');
   },
 };
 const solo = process.env.PROVA, t0 = Date.now();

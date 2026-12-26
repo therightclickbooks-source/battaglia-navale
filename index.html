@@ -67,17 +67,22 @@
 </section>
 
 <section id="crea" class="schermo modulo">
-  <header><button class="indietro" aria-label="Torna indietro"></button><h2>Nuova partita</h2></header>
+  <header><button class="indietro" aria-label="Torna indietro"></button><h2 id="c-titolo">Nuova partita</h2></header>
   <form>
-    <label for="c-nome">Il tuo nome</label>
-    <input id="c-nome" maxlength="12" autocomplete="nickname" enterkeyhint="done" required>
-    <fieldset><legend>In quanti siete?</legend><div class="scelta" id="c-quanti">
+    <div id="c-chi"><label for="c-nome">Il tuo nome</label>
+    <input id="c-nome" maxlength="12" autocomplete="nickname" enterkeyhint="done" required></div>
+    <fieldset id="c-gente"><legend>In quanti siete?</legend><div class="scelta" id="c-quanti">
       <label><input type="radio" name="quanti" id="q2" value="2" checked><span><b>2</b>testa a testa</span></label>
       <label><input type="radio" name="quanti" id="q3" value="3"><span><b>3</b>tutti contro tutti</span></label>
       <label><input type="radio" name="quanti" id="q4" value="4"><span><b>4</b>tutti contro tutti</span></label>
     </div></fieldset>
+    <fieldset><legend>Quante battaglie?</legend><div class="scelta" id="c-battaglie">
+      <label><input type="radio" name="battaglie" id="b1" value="1"><span><b>1</b>sfida singola</span></label>
+      <label><input type="radio" name="battaglie" id="b3" value="3" checked><span><b>3</b>torneo</span></label>
+      <label><input type="radio" name="battaglie" id="b5" value="5"><span><b>5</b>torneo lungo</span></label>
+    </div><p class="piccolo" id="c-torneo"></p></fieldset>
     <label class="levetta"><input type="checkbox" id="c-ancora" checked><i></i><span>Chi colpisce spara ancora<small>Partite più veloci. Spento: un colpo a testa.</small></span></label>
-    <button class="b1">Crea la stanza</button>
+    <button class="b1">Scegli la tua nave</button>
   </form>
 </section>
 
@@ -90,7 +95,17 @@
     <input id="e-codice" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" required>
     <div id="e-bandiere" class="codice" aria-hidden="true"></div>
     <p class="errore" id="e-errore" role="alert"></p>
-    <button class="b1">Entra</button>
+    <button class="b1">Scegli la tua nave</button>
+  </form>
+</section>
+
+<section id="livrea" class="schermo">
+  <header><button class="indietro" aria-label="Torna indietro"></button><h2>La tua flotta</h2></header>
+  <div id="l-scena"></div>
+  <form>
+    <fieldset><legend>Colore delle navi</legend><div id="l-tinte"></div></fieldset>
+    <fieldset><legend>Bandiera: <span id="l-nome"></span></legend><div id="l-bandiere"></div></fieldset>
+    <button class="b1" id="l-via"></button>
   </form>
 </section>
 
@@ -105,6 +120,7 @@
       <div id="s-qr"></div>
       <p id="s-qrtesto" class="piccolo">È qui con te? Fagli inquadrare questo con la fotocamera.</p>
     </div>
+    <p id="s-torneo"></p>
     <ul id="s-equipaggi"></ul>
     <button id="s-inizia" class="b1" hidden>Iniziate senza aspettare altri</button>
     <p id="s-linea" class="piccolo" role="status"></p>
@@ -114,20 +130,22 @@
 <section id="gioco" class="schermo">
   <header>
     <button id="g-esci" class="indietro" aria-label="Esci dalla partita"></button>
-    <p id="g-turno" role="status"></p>
-    <button id="g-audio" aria-label="Suoni"></button>
+    <div id="g-titolo"><p id="g-turno" role="status"></p><p id="g-gara"></p></div>
+    <button id="g-audio" aria-label="Audio"></button>
   </header>
   <nav id="g-mari" aria-label="Mari dei giocatori"></nav>
+  <button id="g-corsa"></button>
   <div id="g-tavolo"><canvas id="g-tela" tabindex="0" aria-label="Tabellone. Usa le frecce per mirare e Invio per sparare."></canvas></div>
   <div id="g-sotto">
     <p id="g-testo" aria-live="polite"></p>
-    <div id="g-flotta"></div>
-    <div id="g-posa"><button id="p-mescola" class="b2">Mescola</button><button id="p-pronto" class="b1">Sono pronto</button></div>
+    <div id="g-attrezzi"><div id="g-flotta"></div><button id="g-sonar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="4.6"/><path d="M12 12L18.2 5.4"/><circle cx="8.2" cy="9" r="1.4" class="eco"/></svg><span></span></button></div>
+    <div id="g-posa"><button id="p-mescola" class="b2">Mescola</button><button id="p-livrea" class="b2">Colori</button><button id="p-pronto" class="b1">Sono pronto</button></div>
     <button id="g-escludi" class="b2" hidden></button>
   </div>
 </section>
 
-<dialog id="fine"><div id="f-pavese"></div><h2 id="f-titolo"></h2><p id="f-testo"></p><table><thead><tr><th>Giocatore</th><th>Colpi</th><th>A segno</th><th>Affondate</th></tr></thead><tbody id="f-dati"></tbody></table><button id="f-rivincita" class="b1">Rivincita</button><div class="due"><button id="f-guarda" class="b2">Guarda i mari</button><button id="f-esci" class="b2">Esci</button></div></dialog>
+<dialog id="fine"><div id="f-pavese"></div><h2 id="f-titolo" tabindex="-1" autofocus></h2><p id="f-testo"></p><div id="f-schede" role="tablist"><button role="tab" data-s="battaglia">Battaglia</button><button role="tab" data-s="torneo">Torneo</button></div><div id="f-battaglia" class="pagina"><table><thead><tr><th>Giocatore</th><th>Punti</th><th>Colpi</th><th>A segno</th><th>Affond.</th></tr></thead><tbody id="f-dati"></tbody></table><div id="f-grafico" class="grafico"></div></div><div id="f-torneo" class="pagina"><div id="f-gara" class="gara"></div><table><thead><tr id="f-giornate"></tr></thead><tbody id="f-somme"></tbody></table><p class="piccolo">Punti della regata, più 20 a chi vince la battaglia (in giallo).</p></div><div class="fondo"><button id="f-rivincita" class="b1">Rivincita</button><div class="due"><button id="f-guarda" class="b2">Guarda i mari</button><button id="f-esci" class="b2">Esci</button></div></div></dialog>
+<dialog id="classifica"><h2 tabindex="-1" autofocus>La regata</h2><div id="k-grafico" class="grafico"></div><table><thead><tr><th>Giocatore</th><th>Mira<small id="k-mira"></small></th><th>Forma<small id="k-forma"></small></th><th>Affond.<small id="k-affondate"></small></th><th>Flotta<small id="k-flotta"></small></th><th>Punti</th></tr></thead><tbody id="k-dati"></tbody></table><p class="piccolo">50 è la media: se sali tu, scendono gli altri. La forma guarda gli ultimi colpi. Chi affonda va in coda.</p><p id="k-torneo" class="piccolo"></p><button id="k-chiudi" class="b1">Torna in mare</button></dialog>
 <dialog id="esci"><h2>Abbandoni la partita?</h2><p>La tua flotta si arrende e non potrai rientrare.</p><div class="due"><button id="x-no" class="b2">Resto</button><button id="x-si" class="b1">Mi arrendo</button></div></dialog>
 <div id="avviso" role="status"></div>
 

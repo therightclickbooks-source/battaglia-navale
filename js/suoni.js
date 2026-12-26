@@ -1,19 +1,23 @@
-// Suoni costruiti al momento: nessun file audio da scaricare.
-let ac = null, uscita = null, rumore = null;
-export let muto = false;
-try { muto = localStorage.getItem('bn-muto') === '1'; } catch { /* memoria non disponibile */ }
+// Suoni costruiti al momento. La voce della telecronaca passa di qui solo per il volume (js/voce.js).
+let ac = null, uscita = null, voce = null, rumore = null;
+export const MODI = ['voce', 'suoni', 'muto']; // voce e suoni · solo suoni · silenzio
+export let modo = 'voce';
+try { const m = localStorage.getItem('bn-audio'); modo = MODI.includes(m) ? m : localStorage.getItem('bn-muto') === '1' ? 'muto' : 'voce'; } catch { /* memoria non disponibile */ }
+export const contesto = () => ({ ac, voce });
 
 export function sveglia() { // da chiamare al primo tocco: prima i browser non fanno suonare nulla
   if (!ac) {
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-    ac = new C(); uscita = ac.createGain(); uscita.gain.value = muto ? 0 : .8;
-    const lim = ac.createDynamicsCompressor(); uscita.connect(lim).connect(ac.destination);
+    ac = new C(); uscita = ac.createGain(); voce = ac.createGain(); uscita.gain.value = modo === 'muto' ? 0 : .8; voce.gain.value = 1.9;
+    const lim = ac.createDynamicsCompressor(); uscita.connect(lim).connect(ac.destination); voce.connect(lim);
     rumore = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = rumore.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ac.state !== 'running') ac.resume().catch(() => {});
 }
-export function zitto(v) { muto = v; if (uscita) uscita.gain.value = v ? 0 : .8; try { localStorage.setItem('bn-muto', v ? '1' : '0'); } catch { /* */ } }
+export function cambiaModo(m) { modo = m; if (uscita) uscita.gain.setValueAtTime(m === 'muto' ? 0 : .8, ac.currentTime); try { localStorage.setItem('bn-audio', m); } catch { /* */ } }
+/** Mentre la voce parla i colpi si abbassano, così si capisce. */
+export function abbassa(si) { if (uscita && modo !== 'muto') uscita.gain.setTargetAtTime(si ? .34 : .8, ac.currentTime, .06); }
 
 function fruscio(t, durata, vol, tipo, f0, f1, q = 1) {
   const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain();
@@ -35,10 +39,13 @@ const SUONI = {
   affondata: t => { for (let i = 0; i < 4; i++) { fruscio(t + i * .17, .8, .8, 'lowpass', 2200 - i * 300, 50); tono(t + i * .17, .4, .7, 'sine', 90 - i * 8, 28); } tono(t + .7, 1.3, .13, 'sawtooth', 150, 42); },
   tocca: t => { tono(t, .5, .28, 'sine', 880, 870); tono(t + .16, .7, .22, 'sine', 1320, 1300); },
   arriva: t => { tono(t, .18, .22, 'triangle', 587); tono(t + .13, .3, .22, 'triangle', 880); },
+  sorpasso: t => { tono(t, .12, .16, 'triangle', 784); tono(t + .1, .12, .16, 'triangle', 988); tono(t + .2, .3, .18, 'triangle', 1319); },
+  sonar: t => { for (let i = 0; i < 3; i++) { tono(t + i * .6, 1.1, .3, 'sine', 1180, 1150); tono(t + i * .6 + .02, .5, .1, 'sine', 2360, 2300); } },
+  eco: t => { tono(t, .45, .26, 'sine', 1760, 1740); },
   posa: t => { fruscio(t, .12, .22, 'lowpass', 900, 200); tono(t, .1, .2, 'sine', 240, 150); },
   no: t => { tono(t, .16, .16, 'square', 170, 120); },
   vince: t => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tono(t + i * .15, i === 5 ? .9 : .22, .2, 'triangle', f)),
   perde: t => [392, 349, 311, 233].forEach((f, i) => tono(t + i * .24, i === 3 ? 1 : .3, .18, 'triangle', f)),
 };
-export function suona(nome) { if (ac && ac.state === 'running' && !muto) SUONI[nome](ac.currentTime + .005); }
-export function vibra(m) { if (!muto) try { navigator.vibrate?.(m); } catch { /* */ } }
+export function suona(nome) { if (ac && ac.state === 'running' && modo !== 'muto') SUONI[nome](ac.currentTime + .005); }
+export function vibra(m) { if (modo !== 'muto') try { navigator.vibrate?.(m); } catch { /* */ } }

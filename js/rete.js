@@ -11,7 +11,7 @@ const SERVER = [
   'wss://broker.hivemq.com:8884/mqtt',
   'wss://test.mosquitto.org:8081/mqtt',
 ];
-const PREFISSO = 'battaglia-navale-v1';
+const PREFISSO = 'battaglia-navale-v2'; // cambia quando i telefoni con la pagina vecchia non capirebbero quella nuova
 
 export const dentroClaude = () => typeof window.claude?.use === 'function';
 
@@ -180,7 +180,7 @@ function pacchetto(testa, corpo, extra = 0) {
 // ───────────────────────── Claude ─────────────────────────
 
 async function reteClaude(room, codice, id, cb) {
-  const r = await room.join(`bn-${codice.toLowerCase()}`);
+  const r = await room.join(`bn2-${codice.toLowerCase()}`);
   let presenti = [];
   const guarda = peers => {
     presenti = peers.map(p => p.presence?.stato).filter(s => s && typeof s === 'object' && typeof s.p === 'string' && s.p !== id);

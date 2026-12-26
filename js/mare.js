@@ -1,18 +1,19 @@
 // Il tabellone: mare che si muove, navi, colpi, fiamme, mirino. Un solo canvas.
-import { NAVI, celle, libera, IGNOTA, ACQUA, COLPITA, AFFONDATA, CERTA } from './regole.js';
+import { NAVI, celle, libera, zonaSonar, IGNOTA, ACQUA, COLPITA, AFFONDATA, CERTA } from './regole.js';
 import { immagineNave } from './navi.js';
 
 const calmo = matchMedia('(prefers-reduced-motion: reduce)');
 const TAU = Math.PI * 2;
 // Il mio mare è turchese, quello nemico è profondo: si capisce al volo dove si sta guardando.
+const VERDE = '#7dffb0';
 const ACQUE = { mio: ['#22b0b0', '#128b92'], nemico: ['#0f6f7c', '#0a4f5e'] };
 
 export class Mare {
-  constructor(tela, { suTiro, suFlotta, suTocco } = {}) {
+  constructor(tela, { suTiro, suSonar, suFlotta, suTocco } = {}) {
     this.tela = tela; this.g = tela.getContext('2d');
-    this.suTiro = suTiro; this.suFlotta = suFlotta; this.suTocco = suTocco;
+    this.suTiro = suTiro; this.suSonar = suSonar; this.suFlotta = suFlotta; this.suTocco = suTocco;
     this.m = { griglia: new Uint8Array(100), flotta: null, affondate: [], colore: '#fff', tipo: 'mio' };
-    this.modo = 'guarda'; // guarda | spara | posa
+    this.modo = 'guarda'; // guarda | spara | sonar | posa
     this.mira = null; this.presa = null; this.scossa = 0; this.particelle = []; this.volo = null;
     this.oss = new ResizeObserver(() => this.misura()); this.oss.observe(tela);
     tela.addEventListener('pointerdown', e => this.giu(e));
@@ -99,7 +100,10 @@ export class Mare {
       else if (v === COLPITA) this.fuoco(g, x, y, ferma ? 1 : t + c * 1.37);
       else if (v === AFFONDATA) { g.strokeStyle = '#ff6a4d'; g.lineWidth = L * .09; g.lineCap = 'round'; const q = L * .15; g.beginPath(); g.moveTo(x - q, y - q); g.lineTo(x + q, y + q); g.moveTo(x + q, y - q); g.lineTo(x - q, y + q); g.stroke(); }
     }
+    if (m.sonar) this.scoperte(g, m.sonar, ferma ? 0 : t);
+    if (this.radar) this.giroRadar(g, dt, ferma);
     if (this.mira != null && this.modo === 'spara') this.mirino(g, this.mira, t);
+    if (this.mira != null && this.modo === 'sonar') this.riquadro(g, zonaSonar(this.mira), t);
     g.restore();
 
     this.coordinate(g);
@@ -120,7 +124,7 @@ export class Mare {
   }
 
   nave(g, i, c, d, giu, su = 0) {
-    const im = immagineNave(i, d, this.L * this.dpr, this.m.colore, giu);
+    const im = immagineNave(i, d, this.L * this.dpr, this.m.colore, giu, this.m.bandiera);
     g.drawImage(im, this.o + c % 10 * this.L, this.o + (c / 10 | 0) * this.L + su, im.width / this.dpr, im.height / this.dpr);
   }
 
@@ -142,6 +146,50 @@ export class Mare {
     g.strokeStyle = col; g.lineWidth = L * .08; g.beginPath(); g.arc(x, y, r, 0, TAU);
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + a * L * .22, y + b * L * .22); g.lineTo(x + a * L * .66, y + b * L * .66); }
     g.stroke();
+  }
+
+  // ── sonar ──
+  quadrato(zona) { const x = zona[0] % 10, y = zona[0] / 10 | 0, n = Math.sqrt(zona.length); return [this.o + x * this.L, this.o + y * this.L, n * this.L]; }
+  riquadro(g, zona, t) { // dove finirà il sonar: angoli marcati, si vede anche attorno al dito
+    const [x, y, s] = this.quadrato(zona), q = s * .22, p = Math.sin(t * 7) * this.L * .03;
+    g.fillStyle = 'rgba(125,255,176,.24)'; g.fillRect(x, y, s, s);
+    g.strokeStyle = VERDE; g.lineWidth = this.L * .1; g.lineCap = 'round'; g.beginPath();
+    for (const [a, b, u, v] of [[x - p, y - p, 1, 1], [x + s + p, y - p, -1, 1], [x - p, y + s + p, 1, -1], [x + s + p, y + s + p, -1, -1]]) { g.moveTo(a + u * q, b); g.lineTo(a, b); g.lineTo(a, b + v * q); }
+    g.stroke();
+  }
+  eco(g, c, t, k = 1) {
+    const [x, y] = this.centro(c), L = this.L, r = L * (.25 + .03 * Math.sin(t * 4 + c));
+    g.globalAlpha = k; g.fillStyle = 'rgba(125,255,176,.3)'; g.beginPath(); g.arc(x, y, r * 1.6, 0, TAU); g.fill(); g.fillStyle = VERDE; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.globalAlpha = 1;
+  }
+  scoperte(g, { zona, trovate }, t) { // quello che so dal mio sonar resta segnato finché non sparo su quelle caselle
+    const ignote = zona.filter(c => this.m.griglia[c] === IGNOTA); if (!ignote.length || this.radar) return;
+    const [x, y, s] = this.quadrato(zona); g.save(); g.strokeStyle = VERDE; g.globalAlpha = .7; g.lineWidth = this.L * .05; g.setLineDash([this.L * .2, this.L * .14]); g.strokeRect(x + 1, y + 1, s - 2, s - 2); g.restore();
+    for (const c of ignote) {
+      if (trovate.includes(c)) { this.eco(g, c, t); continue; }
+      g.fillStyle = 'rgba(233,251,246,.12)'; g.fillRect(this.o + c % 10 * this.L, this.o + (c / 10 | 0) * this.L, this.L, this.L);
+      const [a, b] = this.centro(c); g.fillStyle = 'rgba(125,255,176,.75)'; g.beginPath(); g.arc(a, b, this.L * .06, 0, TAU); g.fill();
+    }
+  }
+  /** Il radar gira sulla zona. trovate: caselle di nave da far comparire, oppure null per chi guarda soltanto. eco(): a ogni nave trovata. */
+  async sonar(zona, trovate, eco) {
+    await new Promise(fine => { this.radar = { zona, trovate, eco, fine, k: 0, viste: new Set() }; });
+    await pausa(trovate ? 420 : 150);
+  }
+  giroRadar(g, dt, ferma) {
+    const r = this.radar, [x, y, s] = this.quadrato(r.zona), cx = x + s / 2, cy = y + s / 2, R = s * .72; r.k = Math.min(1, r.k + dt / (ferma ? .5 : 1.9));
+    const giro = r.k * TAU * 1.5 - TAU / 4, fatto = Math.max(0, r.k * 1.5 - .5) * TAU; // mezzo giro di attesa, poi un giro che scopre
+    g.save(); g.beginPath(); g.rect(x, y, s, s); g.clip();
+    g.fillStyle = 'rgba(3,38,34,.62)'; g.fillRect(x, y, s, s);
+    for (const c of r.zona) { const v = this.m.griglia[c]; if (v === COLPITA) { const [a, b] = this.centro(c); this.fuoco(g, a, b, this.t); } }
+    g.strokeStyle = 'rgba(125,255,176,.4)'; g.lineWidth = 1.5; for (const k of [.33, .66, 1]) { g.beginPath(); g.arc(cx, cy, s / 2 * k, 0, TAU); g.stroke(); }
+    if (!ferma) for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(125,255,176,${.3 * (1 - i / 14)})`; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, giro - (i + 1) * .075, giro - i * .075 + .01); g.fill(); }
+    if (!ferma) { g.strokeStyle = VERDE; g.lineWidth = this.L * .06; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(giro) * R, cy + Math.sin(giro) * R); g.stroke(); }
+    for (const c of r.trovate || []) {
+      const [a, b] = this.centro(c), ang = ((Math.atan2(b - cy, a - cx) - TAU / 4) % TAU + TAU) % TAU; // la lancetta comincia a scoprire verso il basso
+      if (ferma || ang <= fatto) { if (!r.viste.has(c)) { r.viste.add(c); r.eco?.(); } this.eco(g, c, this.t); }
+    }
+    g.restore(); g.strokeStyle = VERDE; g.lineWidth = this.L * .08; g.strokeRect(x, y, s, s);
+    if (r.k >= 1) { this.radar = null; r.fine(); }
   }
 
   // ── colpi ──
@@ -209,7 +257,7 @@ export class Mare {
   }
   giu(e) {
     const p = this.dove(e); if (!p) return;
-    if (this.modo === 'spara') { this.tela.setPointerCapture(e.pointerId); this.mira = p.c; }
+    if (this.modo === 'spara' || this.modo === 'sonar') { this.tela.setPointerCapture(e.pointerId); this.mira = p.c; }
     else if (this.modo === 'posa') {
       const f = this.m.flotta;
       // si prende la nave toccata o, se il dito è un po' fuori, la più vicina entro una casella
@@ -225,7 +273,7 @@ export class Mare {
     } else this.suTocco?.();
   }
   muovi(e) {
-    if (this.modo === 'spara' && this.mira != null && (e.buttons || e.pointerType !== 'mouse')) { const p = this.dove(e, 1.2); this.mira = p ? p.c : null; if (!p) this.fuori = true; return; }
+    if ((this.modo === 'spara' || this.modo === 'sonar') && this.mira != null && (e.buttons || e.pointerType !== 'mouse')) { const p = this.dove(e, 1.2); this.mira = p ? p.c : null; if (!p) this.fuori = true; return; }
     const q = this.presa; if (!q) return;
     if (!q.mossa && Math.hypot(e.clientX - q.x0, e.clientY - q.y0) < 7) return;
     q.mossa = true;
@@ -240,6 +288,7 @@ export class Mare {
       if (this.m.griglia[c] === IGNOTA) this.suTiro?.(c);
       return;
     }
+    if (this.modo === 'sonar' && this.mira != null) { const c = this.mira; this.mira = null; return this.suSonar?.(c); }
     this.lascia(false);
   }
   lascia(annulla) {
@@ -259,11 +308,11 @@ export class Mare {
     const q = this.presa, { o, L } = this;
     g.fillStyle = q.ok ? 'rgba(255,255,255,.4)' : 'rgba(230,64,46,.6)';
     celle(q.i, q.c, q.d).forEach(c => g.fillRect(o + c % 10 * L + 1, o + (c / 10 | 0) * L + 1, L - 2, L - 2));
-    const im = immagineNave(q.i, q.d, L * this.dpr, this.m.colore), z = 1.07;
+    const im = immagineNave(q.i, q.d, L * this.dpr, this.m.colore, false, this.m.bandiera), z = 1.07;
     g.globalAlpha = .94; g.drawImage(im, o + q.px * L, o + q.py * L - L * .12, im.width / this.dpr * z, im.height / this.dpr * z); g.globalAlpha = 1;
   }
   tasto(e) {
-    if (this.modo !== 'spara') return;
+    if (this.modo !== 'spara' && this.modo !== 'sonar') return;
     const d = { ArrowUp: -10, ArrowDown: 10, ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (d) { e.preventDefault(); const c = (this.mira ?? 44) + d; if (c >= 0 && c < 100 && (Math.abs(d) === 10 || (c / 10 | 0) === ((this.mira ?? 44) / 10 | 0))) this.mira = c; }
     else if ((e.key === 'Enter' || e.key === ' ') && this.mira != null) { e.preventDefault(); this.su(); }
