@@ -34,7 +34,7 @@ Chi crea la stanza sceglie 1, 3 o 5 battaglie. Ogni battaglia vale i punti final
 ## La telecronaca
 `js/cronaca.js` decide che cosa dire dopo ogni colpo, `js/copione.js` contiene le frasi, `js/voce.js` le fa sentire. I giocatori si chiamano con il colore delle navi, perché la voce è registrata e non conosce i nomi; a schermo compare il nome. Il pulsante in alto passa da voce e suoni, a solo suoni, a silenzio.
 
-Le registrazioni stanno in `suoni/voci.mp3` e `suoni/voci.json`. Se mancano, il gioco funziona lo stesso con le sole scritte. Se si cambia una frase va registrata di nuovo con `test/attrezzi/voci.py`. La voce è ricreata da una registrazione vera (Qwen3-TTS, Apache 2.0) e appartiene a chi l'ha registrata: non va riutilizzata fuori da questo gioco.
+Le registrazioni stanno in `suoni/voci.mp3` e `suoni/voci.json`. Se mancano, il gioco funziona lo stesso con le sole scritte. Se si cambia una frase va registrata di nuovo con `test/attrezzi/voci.py`. La voce è ricreata da una registrazione vera, con il consenso di chi parla (Qwen3-TTS, Apache 2.0), e appartiene a quella persona: si ascolta giocando, non va riutilizzata altrove.
 
 ## Com'è fatto
 - Nessuna compilazione: `index.html`, `css/`, `js/`. Si pubblica così com'è su GitHub Pages.
