@@ -1,0 +1,488 @@
+// Schermate e svolgimento della partita.
+import * as R from './regole.js';
+import { apriRete, dentroClaude } from './rete.js';
+import { Mare, miniatura, pausa } from './mare.js';
+import { SQUADRE, immagineNave } from './navi.js';
+import { bandiera, iniziale, LETTERE, pavese } from './bandiere.js';
+import { suona, sveglia, vibra, zitto, muto } from './suoni.js';
+
+const $ = id => document.getElementById(id);
+const MEM = {
+  leggi(k, dove = 'localStorage') { try { return JSON.parse(window[dove].getItem('bn-' + k)); } catch { return null; } },
+  scrivi(k, v, dove = 'localStorage') { try { v == null ? window[dove].removeItem('bn-' + k) : window[dove].setItem('bn-' + k, JSON.stringify(v)); } catch { /* memoria non disponibile */ } },
+};
+const casuale = (n, da) => Array.from(crypto.getRandomValues(new Uint32Array(n)), x => da[x % da.length]).join('');
+const pulito = s => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/g, '').trim().slice(0, 12) || 'Marinaio';
+const FRECCIA = '<svg viewBox="0 0 24 24"><path d="M15 4L7 12L15 20"/></svg>';
+const AUDIO = { true: '<svg viewBox="0 0 24 24"><path d="M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM16 9.5L21 14.5M21 9.5L16 14.5"/></svg>', false: '<svg viewBox="0 0 24 24"><path d="M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM15.5 9Q17.5 12 15.5 15M18.3 6.5Q22 12 18.3 17.5"/></svg>' };
+const inProva = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search);
+const ASSENTE = 13000, SPARITO = +(inProva && inProva.get('sparito')) || 40000; // ms senza notizie: "non collegato" / "si può escludere"
+
+let G = null; // partita in corso
+let mare = null;
+
+// ───────────────────────── schermate ─────────────────────────
+
+function vai(id) {
+  document.querySelectorAll('.schermo').forEach(s => s.classList.toggle('attivo', s.id === id));
+  if (id === 'casa') preparaRiprendi();
+}
+let orAvviso;
+function avviso(t) { const a = $('avviso'); a.textContent = t; a.classList.add('su'); clearTimeout(orAvviso); orAvviso = setTimeout(() => a.classList.remove('su'), 2600); }
+const codiceHtml = c => [...c].map(l => `<div>${bandiera(l)}${l}</div>`).join('');
+
+document.querySelectorAll('.indietro').forEach(b => { b.innerHTML = FRECCIA; });
+$('pavese').innerHTML = pavese('BATTAGLIA', [372, 309], [252, 122], 26, .74) + pavese('NAVALE', [252, 122], [34, 322], 34, .74);
+addEventListener('pointerdown', sveglia, true); addEventListener('keydown', sveglia, true);
+
+$('v-crea').onclick = () => { $('c-nome').value = MEM.leggi('nome') || ''; vai('crea'); };
+$('v-entra').onclick = () => apriEntra('');
+$('v-solo').onclick = () => giocaSolo();
+$('crea').querySelector('.indietro').onclick = $('entra').querySelector('.indietro').onclick = () => { togliCancelletto(); vai('casa'); };
+
+function apriEntra(codice) {
+  $('e-nome').value = MEM.leggi('nome') || ''; $('e-codice').value = codice; $('e-errore').textContent = '';
+  $('e-bandiere').innerHTML = codiceHtml(codice); vai('entra');
+}
+$('e-codice').oninput = e => {
+  const v = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); if (v !== e.target.value) e.target.value = v;
+  $('e-bandiere').innerHTML = codiceHtml(v); $('e-errore').textContent = '';
+};
+$('crea').querySelector('form').onsubmit = e => {
+  e.preventDefault(); const nome = pulito($('c-nome').value); MEM.scrivi('nome', nome);
+  const p = casuale(8, 'abcdefghijkmnpqrstuvwxyz23456789');
+  avvia({ codice: casuale(5, LETTERE), S: nuovoStato(p, nome), stanza: { rv: 1, k: p, max: +document.querySelector('[name=quanti]:checked').value, ancora: $('c-ancora').checked, g: 1, ord: null } });
+};
+$('entra').querySelector('form').onsubmit = e => {
+  e.preventDefault(); const nome = pulito($('e-nome').value), c = $('e-codice').value;
+  if (c.length !== 5 || [...c].some(l => !LETTERE.includes(l))) { $('e-errore').textContent = 'Il codice ha cinque lettere, senza vocali. Ricontrollalo.'; return; }
+  MEM.scrivi('nome', nome);
+  avvia({ codice: c, S: nuovoStato(casuale(8, 'abcdefghijkmnpqrstuvwxyz23456789'), nome), stanza: null });
+};
+function togliCancelletto() { if (location.hash) history.replaceState(null, '', location.pathname + location.search); }
+
+// ───────────────────────── stato condiviso ─────────────────────────
+// S è quello che pubblico io: p id, n nome, r revisione, g numero di partita, f flotta, c colpi sparati,
+// x giocatori usciti [[id, dopo quanti colpi]], w partita successiva che accetto, u ho lasciato, s stanza.
+
+const nuovoStato = (p, n) => ({ v: 1, p, n, r: 1, g: 0, f: null, c: '', x: [], w: 0, u: 0 });
+
+function sano(o) { // i dati arrivano da altri telefoni: si accetta solo la forma prevista
+  if (!o || o.v !== 1 || typeof o.p !== 'string' || !/^[a-z0-9]{3,12}$/.test(o.p) || !Number.isInteger(o.r)) return null;
+  const s = o.s, id = x => typeof x === 'string' && /^[a-z0-9]{3,12}$/.test(x);
+  const stanza = s && Number.isInteger(s.rv) && Number.isInteger(s.g) && s.g > 0 && id(s.k) && [2, 3, 4].includes(s.max)
+    && (s.ord === null || (Array.isArray(s.ord) && s.ord.length >= 2 && s.ord.length <= 4 && s.ord.every(id) && new Set(s.ord).size === s.ord.length))
+    ? { rv: s.rv, g: s.g, k: s.k, max: s.max, ancora: !!s.ancora, ord: s.ord } : null;
+  return {
+    v: 1, p: o.p, n: pulito(o.n), r: o.r, g: o.g | 0, f: R.valida(o.f) ? o.f : null,
+    c: typeof o.c === 'string' && /^([0-3]\d\d){0,400}$/.test(o.c) ? o.c : '',
+    x: Array.isArray(o.x) ? o.x.filter(e => Array.isArray(e) && id(e[0]) && Number.isInteger(e[1]) && e[1] >= 0).slice(0, 8) : [],
+    w: o.w | 0, u: o.u ? 1 : 0, s: stanza,
+  };
+}
+function migliore(a, b) { // tra due versioni della stanza vince la più recente; a parità decide l'ordine alfabetico, uguale per tutti
+  if (!a || !b) return a || b;
+  if (a.g !== b.g) return a.g > b.g ? a : b;
+  if (a.rv !== b.rv) return a.rv > b.rv ? a : b;
+  return JSON.stringify(a) <= JSON.stringify(b) ? a : b;
+}
+
+async function avvia({ codice, S, stanza, ripresa = false }) {
+  const g = G = { tipo: 'rete', codice, S, stanza, P: new Map(), arrivi: [], linea: [0, 3], visti: 0, firma: '', vista: null, da: Date.now(), ripresa };
+  vai('sala'); disegnaSala();
+  try {
+    const rete = await apriRete(codice, S.p, {
+      stato(id, dati, vivo) {
+        if (G !== g) return;
+        const st = sano(dati); if (!st || st.p !== id || id === g.S.p) return;
+        const era = g.P.get(id); if (era?.st && era.st.r >= st.r) return;
+        g.P.set(id, { st, seen: vivo ? Date.now() : era?.seen || 0 });
+        if (!g.arrivi.includes(id)) g.arrivi.push(id);
+        aggiorna();
+      },
+      visto(id) { if (G !== g) return; const q = g.P.get(id); if (q) { const era = presente(id); q.seen = Date.now(); if (!era) aggiorna(); } },
+      linea(n, t) { if (G !== g) return; g.linea = [n, t]; aggiorna(); },
+    });
+    if (G !== g) return rete.chiudi();
+    g.rete = rete; pubblica(); aggiorna(); luceAccesa();
+  } catch (e) { console.error(e); if (G === g) { G = null; vai('casa'); avviso(e.message?.startsWith('Questa') ? e.message : 'Collegamento non riuscito. Riprova.'); } }
+}
+
+function pubblica() {
+  if (!G) return; G.S.r++; G.S.s = G.stanza;
+  if (G.tipo === 'rete') { G.rete?.pubblica(structuredClone(G.S)); salva(); }
+}
+function salva() { const d = { codice: G.codice, S: G.S, stanza: G.stanza, t: Date.now() }; MEM.scrivi('partita', d); MEM.scrivi('partita', d, 'sessionStorage'); }
+function dimentica() { MEM.scrivi('partita', null); MEM.scrivi('partita', null, 'sessionStorage'); }
+const io = () => G.S.p;
+const statoDi = p => p === io() ? G.S : G.P.get(p)?.st;
+const nomeDi = p => statoDi(p)?.n || 'Marinaio';
+const presente = p => p === io() || G.tipo === 'solo' || Date.now() - (G.P.get(p)?.seen || 0) < ASSENTE;
+const flottaDi = p => { const s = statoDi(p); return s && s.g === G.stanza.g ? s.f : null; };
+const colpiDi = p => { const s = statoDi(p); return s && s.g === G.stanza.g ? s.c : ''; };
+function usciti() {
+  const l = []; for (const p of [io(), ...G.P.keys()]) { const s = statoDi(p); if (s.g === G.stanza.g) l.push(...s.x); }
+  return l;
+}
+
+function fase() {
+  const z = G.stanza;
+  if (!z) return 'cerca';
+  if (!z.ord) return 'sala';
+  if (!z.ord.includes(io())) return 'piena';
+  const via = new Set(usciti().map(e => e[0]));
+  if (z.ord.filter(p => !via.has(p)).length < 2) return 'gioco';
+  if (!G.S.f) return 'posa';
+  return z.ord.every(p => flottaDi(p) || via.has(p)) ? 'gioco' : 'attesa';
+}
+
+const dati = (fino = Infinity) => {
+  const z = G.stanza, flotte = {}, colpi = {};
+  z.ord.forEach(p => { flotte[p] = flottaDi(p); colpi[p] = colpiDi(p); });
+  return R.svolgi({ ordine: z.ord, flotte, colpi, fuori: usciti(), ancora: z.ancora, fino });
+};
+
+/** Punto unico di aggiornamento: qualunque cosa cambi, si ricalcola tutto da qui. */
+function aggiorna() {
+  if (!G) return;
+  for (const { st } of G.P.values()) G.stanza = migliore(G.stanza, st.s);
+  const z = G.stanza;
+  if (z && G.S.g !== z.g) { // nuova partita (o rivincita): si riparte da un mare vuoto
+    Object.assign(G.S, { g: z.g, f: null, c: '', x: [], w: 0 });
+    G.visti = 0; G.firma = ''; G.vista = null; G.bozza = null; G.finito = false; G.mostrato = false; G.R = null; G.chiave = ''; G.ultimoTurno = null; G.bersaglio = null;
+    if ($('fine').open) $('fine').close();
+    pubblica();
+  }
+  if (G.tipo === 'rete') guidaStanza();
+  const f = fase();
+  if (f !== G.fase) { const prima = G.fase; G.fase = f; cambioFase(f, prima); }
+  if (f === 'cerca' || f === 'sala' || f === 'piena') return disegnaSala();
+  if (f === 'gioco') { G.R = dati(); recupera(); }
+  disegnaGioco();
+}
+
+/** Compiti di chi "tiene" la stanza: chiudere la lista e far partire la rivincita. */
+function guidaStanza() {
+  const z = G.stanza; if (!z) return;
+  if (!z.ord) {
+    if (z.k !== io()) return;
+    const l = [io(), ...G.arrivi.filter(p => presente(p) && !statoDi(p).u)];
+    if (l.length >= z.max && !G.parte) { G.parte = true; const g = G; setTimeout(() => { g.parte = false; if (G === g && !g.stanza.ord) inizia(); }, 1400); }
+    return;
+  }
+  if (!G.finito) return;
+  const restano = z.ord.filter(p => !statoDi(p)?.u), capo = restano.find(presente);
+  if (capo === io() && restano.length > 1 && restano.every(p => statoDi(p).g === z.g && statoDi(p).w > z.g)) {
+    G.stanza = { ...z, rv: z.rv + 1, g: z.g + 1, ord: [...restano.slice(1), restano[0]] }; // comincia chi prima tirava secondo
+    queueMicrotask(aggiorna);
+  }
+}
+function inizia() {
+  const z = G.stanza, l = [io(), ...G.arrivi.filter(p => presente(p) && !statoDi(p).u)].slice(0, z.max);
+  if (l.length < 2) return aggiorna();
+  for (let i = l.length - 1; i > 0; i--) { const k = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [l[i], l[k]] = [l[k], l[i]]; }
+  G.stanza = { ...z, rv: z.rv + 1, ord: l }; pubblica(); aggiorna();
+}
+
+function cambioFase(f, prima) {
+  if (f === 'posa') { G.bozza ||= R.flottaCasuale(); vai('gioco'); if (prima === 'sala' || prima === 'cerca') { suona('arriva'); vibra(60); } }
+  if (f === 'attesa' || f === 'gioco') vai('gioco');
+  if (f === 'gioco' && G.ripresa) { G.saltaRacconto = true; G.ripresa = false; } // rientrato a metà: niente replica dei colpi già visti
+}
+
+// ───────────────────────── sala d'attesa ─────────────────────────
+
+const linkStanza = () => location.origin + location.pathname.replace(/index\.html$/, '') + '#' + G.codice;
+function disegnaSala() {
+  if (!G || G.tipo !== 'rete') return;
+  const z = G.stanza, f = z ? fase() : 'cerca', mia = z?.k === io();
+  if (f !== 'cerca' && f !== 'sala' && f !== 'piena') return;
+  const l = z ? (mia ? [io(), ...G.arrivi] : [z.k, ...[io(), ...G.arrivi].filter(p => p !== z.k)]).filter(p => p === io() || (presente(p) && !statoDi(p)?.u)) : [io()];
+  $('s-titolo').textContent = f === 'piena' ? 'Stanza già piena' : f === 'cerca' ? 'Cerco la stanza' : !mia ? 'Sei a bordo' : l.length >= z.max ? 'Si parte' : z.max === 2 ? "Aspetto l'avversario" : 'Aspetto gli altri';
+  if ($('s-codice').dataset.c !== G.codice) {
+    $('s-codice').dataset.c = G.codice; $('s-codice').innerHTML = codiceHtml(G.codice);
+    const claude = dentroClaude();
+    $('s-come').textContent = claude ? "Apri questa stessa pagina sull'altro telefono, tocca «Ho un codice» e scrivi queste cinque lettere." : 'Manda il link: chi lo apre entra direttamente nella stanza.';
+    ['s-invia', 's-copia', 's-qr', 's-qrtesto'].forEach(i => { $(i).hidden = claude; });
+    if (!claude) { const q = qrcode(0, 'M'); q.addData(linkStanza()); q.make(); $('s-qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
+  }
+  $('s-invito').hidden = !mia || l.length >= z.max;
+  const ul = $('s-equipaggi'); ul.replaceChildren(...l.map(p => {
+    const li = document.createElement('li'); li.innerHTML = bandiera(iniziale(nomeDi(p))); li.append(nomeDi(p) + (p === io() ? ' (tu)' : '')); return li;
+  }));
+  if (z && f === 'sala') for (let i = l.length; i < z.max; i++) { const li = document.createElement('li'); li.className = 'vuoto'; li.textContent = 'Posto libero'; ul.append(li); }
+  $('s-inizia').hidden = !(mia && f === 'sala' && z.max > 2 && l.length >= 2 && l.length < z.max);
+  const [n] = G.linea, attesa = Date.now() - G.da;
+  $('s-linea').textContent = f === 'piena' ? 'La partita è cominciata senza di te. Fatti mandare un nuovo link.'
+    : !n ? (attesa > 9000 ? 'Non riesco a collegarmi. Controlla la connessione: continuo a provare.' : 'Mi collego…')
+    : f === 'cerca' ? (attesa > 9000 ? 'Nessuno risponde con questo codice. Ricontrolla le lettere e chiedi al tuo amico di tenere il gioco aperto.' : 'Un attimo…')
+    : mia ? 'Collegato. Tieni aperta questa pagina.' : `Collegato. ${nomeDi(z.k)} fa partire la partita quando ci siete tutti.`;
+}
+$('sala').querySelector('.indietro').onclick = () => esci();
+$('s-inizia').onclick = () => inizia();
+$('s-copia').onclick = async () => { try { await navigator.clipboard.writeText(linkStanza()); avviso('Link copiato'); } catch { avviso(linkStanza()); } };
+$('s-invia').onclick = async () => {
+  const testo = 'Ti sfido a battaglia navale! Apri il link e disponi le tue navi:';
+  if (navigator.share) { try { await navigator.share({ title: 'Battaglia navale', text: testo, url: linkStanza() }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(testo + ' ' + linkStanza()), '_blank', 'noopener');
+};
+
+// ───────────────────────── partita ─────────────────────────
+
+const coloreDi = p => SQUADRE[Math.max(0, G.stanza.ord.indexOf(p))].a;
+function tavola(p, r, scoperto) {
+  const f = flottaDi(p), m = r.M[p];
+  return { griglia: m.g, flotta: f, visibile: p === io() || scoperto, affondate: f ? m.vite.map((v, i) => v ? -1 : i).filter(i => i >= 0) : [], colore: coloreDi(p), tipo: p === io() ? 'mio' : 'nemico' };
+}
+const affondata = i => `${R.NAVI[i].nome} affondat${R.NAVI[i].gen}`;
+const firmaDi = (log, n) => log.slice(0, n).map(e => e.tipo[0] + e.da + (e.a || '') + (e.c ?? '')).join();
+
+/** Mostra uno alla volta gli eventi non ancora visti. */
+async function recupera() {
+  const g = G;
+  if (g.saltaRacconto || firmaDi(g.R.log, g.visti) !== g.firma) { g.visti = g.R.log.length; g.saltaRacconto = false; }
+  g.visti = Math.max(g.visti, g.R.log.length - 6); // dopo una lunga assenza si riassume
+  g.firma = firmaDi(g.R.log, g.visti);
+  if (g.anima) return; g.anima = true;
+  try {
+    while (G === g && g.R && g.visti < g.R.log.length) {
+      const partita = g.stanza.g, valida = () => G === g && g.stanza.g === partita && !!g.R; // si può uscire a colpo in volo
+      await racconta(g.R.log[g.visti], valida);
+      if (!valida()) break;
+      g.scena = false; g.visti++; g.firma = firmaDi(g.R.log, g.visti); disegnaGioco();
+    }
+  } finally { g.anima = g.scena = false; }
+  if (G === g && g.fase === 'gioco' && g.R) { if (g.visti < g.R.log.length) recupera(); else dopo(); }
+}
+
+async function racconta(e, valida) {
+  const mio = e.da === io(), chi = mio ? 'Tu' : nomeDi(e.da);
+  if (e.tipo === 'esce') { scrivi([mio ? 'Hai lasciato la partita' : `${chi} ha lasciato la partita`]); await pausa(900); return; }
+  if (G.vista !== e.a) { G.vista = e.a; disegnaGioco(); await pausa(380); if (!valida()) return; }
+  const cas = R.nomeCasella(e.c), su = e.a === io() ? 'te' : nomeDi(e.a), molti = G.stanza.ord.length > 2 && !mio && e.a !== io();
+  const inizio = mio ? `Spari in ${cas}` : `${chi} spara${molti ? ` a ${su}` : ''} in ${cas}`;
+  scrivi([inizio]); suona('cannone');
+  const corpo = e.esito === 'affondata' ? R.celle(e.nave, ...flottaDi(e.a)[e.nave]) : [];
+  G.scena = true;
+  await mare.spara(e.c, e.esito, corpo, () => {
+    if (!valida()) return;
+    // la casella si scopre all'arrivo del colpo; la nave intera solo dopo la catena di esplosioni
+    const r = dati(G.visti + 1), t = tavola(e.a, r, false);
+    if (e.esito === 'affondata') { const g = Uint8Array.from(dati(G.visti).M[e.a].g); g[e.c] = R.COLPITA; t.griglia = g; t.affondate = t.affondate.filter(i => i !== e.nave); }
+    mare.mostra(t);
+    if (e.esito === 'acqua') { suona('acqua'); scrivi([inizio + ': ', ['b', 'acqua']]); }
+    else { suona(e.esito === 'affondata' ? 'affondata' : 'colpita'); vibra(e.a === io() ? [80, 40, 120] : 45); scrivi([inizio + ': ', ['fuoco', e.esito === 'affondata' ? `${affondata(e.nave)}!` : 'colpito!']]); }
+  });
+  if (valida() && e.esito === 'affondata') scrivi([['fuoco', affondata(e.nave)], e.elimina ? (e.a === io() ? '. La tua flotta è finita' : `. ${nomeDi(e.a)} non ha più navi`) : '']);
+}
+let scritto = '';
+function scrivi(parti) { // parti: testo semplice oppure [classe, testo]
+  const chiave = JSON.stringify(parti); if (chiave === scritto) return; scritto = chiave;
+  $('g-testo').replaceChildren(...parti.filter(Boolean).map(p => { if (typeof p === 'string') return document.createTextNode(p); const b = document.createElement('b'); if (p[0] !== 'b') b.className = p[0]; b.textContent = p[1]; return b; }));
+}
+
+/** Finite le animazioni: si decide che cosa mostrare e chi deve muovere. */
+function dopo() {
+  const g = G, r = g.R, ord = g.stanza.ord;
+  if (r.finita) {
+    if (!g.finito) { g.finito = true; disegnaGioco(); setTimeout(() => { if (G === g && g.finito) mostraFine(); }, r.log.length ? 900 : 100); guidaStanza(); }
+    return;
+  }
+  const chiave = r.turno + '/' + g.visti;
+  if (g.chiave === chiave) return; g.chiave = chiave;
+  const vivi = ord.filter(p => p !== io() && r.M[p].vivo);
+  if (r.turno === io()) {
+    const mioPrima = g.ultimoTurno === io();
+    if (!vivi.includes(g.bersaglio)) g.bersaglio = vivi[0];
+    setTimeout(() => {
+      if (G !== g || g.anima || g.chiave !== chiave) return;
+      g.vista = g.bersaglio; if (!mioPrima) { suona('tocca'); vibra(35); }
+      disegnaGioco();
+    }, mioPrima ? 0 : 420);
+  } else {
+    if (r.M[io()].vivo) setTimeout(() => { if (G === g && !g.anima && g.chiave === chiave) { g.vista = io(); disegnaGioco(); } }, g.visti ? 650 : 0);
+    else g.vista ??= vivi[0];
+    if (g.tipo === 'solo') setTimeout(() => { if (G === g && !g.anima && g.R?.turno === 'computer' && g.chiave === chiave) tiraComputer(); }, 1250);
+  }
+  g.ultimoTurno = r.turno;
+  g.vista ??= r.turno === io() ? vivi[0] : io();
+  disegnaGioco();
+}
+const possoSparare = () => G?.fase === 'gioco' && !G.anima && G.R && !G.R.finita && G.R.turno === io() && G.vista !== io() && G.R.M[G.vista]?.vivo;
+
+function tiro(c) {
+  if (!possoSparare() || G.R.M[G.vista].g[c] !== R.IGNOTA) return;
+  G.bersaglio = G.vista; G.S.c += R.scriviColpo(G.stanza.ord.indexOf(G.vista), c); pubblica(); aggiorna();
+}
+
+function disegnaGioco() {
+  if (!G) return;
+  const sez = $('gioco'), f = G.fase, z = G.stanza;
+  if (!['posa', 'attesa', 'gioco'].includes(f)) return;
+  mare ||= new Mare($('g-tela'), { suTiro: tiro, suFlotta: spostata, suTocco: () => { if (G?.fase === 'gioco' && !G.anima && G.R?.turno === io() && G.vista === io()) avviso('Questo è il tuo mare: tocca quello nemico in alto'); } });
+  sez.classList.toggle('posa', f === 'posa');
+  $('g-escludi').hidden = true;
+  if (f !== 'gioco') {
+    sez.classList.remove('mio');
+    const pronta = f === 'attesa';
+    mare.modo = pronta ? 'guarda' : 'posa';
+    mare.mostra({ griglia: new Uint8Array(100), flotta: pronta ? G.S.f : G.bozza, visibile: true, affondate: [], colore: coloreDi(io()), tipo: 'mio' });
+    $('g-turno').textContent = pronta ? 'Flotta pronta' : 'Disponi le tue navi';
+    const via = new Set(usciti().map(e => e[0])), mancano = z.ord.filter(p => p !== io() && !flottaDi(p) && !via.has(p));
+    scrivi([pronta ? `Aspetto ${elenco(mancano.map(nomeDi))}` : 'Trascina per spostare, tocca per girare. Le navi non possono toccarsi.']);
+    $('g-mari').replaceChildren(); $('g-flotta').replaceChildren(); G.striscia = '';
+    if (pronta) offriEsclusione(mancano);
+    return;
+  }
+  const r = dati(G.visti), vero = G.R, tocca = !G.anima && !vero.finita && vero.turno === io();
+  G.vista ??= tocca ? z.ord.find(p => p !== io() && vero.M[p].vivo) : io();
+  if (!G.scena) mare.mostra(tavola(G.vista, r, G.finito));
+  mare.modo = possoSparare() ? 'spara' : 'guarda';
+  if (mare.modo !== 'spara') mare.mira = null;
+  sez.classList.toggle('mio', tocca);
+  const vivo = vero.M[io()].vivo;
+  $('g-turno').textContent = vero.finita && !G.anima ? 'Partita finita' : tocca ? 'Tocca a te: spara' : !vivo ? 'Flotta affondata' : G.anima ? (r.turno === io() ? 'Fuoco!' : `Spara ${nomeDi(r.turno ?? io())}`) : `Tocca a ${nomeDi(vero.turno)}`;
+  striscia(r, vero);
+  flottiglia(G.vista, r);
+  if (!G.anima && !vero.finita && !presente(vero.turno)) { scrivi([`${nomeDi(vero.turno)} non è collegato: lo aspetto`]); offriEsclusione([vero.turno]); }
+  else if (!G.anima && !G.visti) scrivi([tocca ? 'Tocca una casella del mare nemico' : `Comincia ${nomeDi(vero.turno ?? io())}`]);
+  if (!G.linea[0] && G.tipo === 'rete') scrivi(['Connessione persa: mi ricollego…']);
+  if (G.mostrato && !$('fine').open) mostraRiapri();
+}
+const elenco = l => l.length < 2 ? l[0] || 'gli altri' : l.slice(0, -1).join(', ') + ' e ' + l.at(-1);
+
+function offriEsclusione(chi) {
+  const p = chi.find(q => Date.now() - Math.max(G.P.get(q)?.seen || 0, G.da) > SPARITO); if (!p || !G.linea[0]) return;
+  const b = $('g-escludi'); b.hidden = false; b.textContent = `${G.stanza.ord.length === 2 ? 'Chiudi' : 'Continua'} senza ${nomeDi(p)}`;
+  b.onclick = () => { G.S.x.push([p, G.fase === 'gioco' ? G.R.n : 0]); pubblica(); aggiorna(); };
+}
+
+function striscia(r, vero) {
+  const nav = $('g-mari'), ord = [io(), ...G.stanza.ord.filter(p => p !== io())], chiave = G.stanza.g + ord.join();
+  nav.classList.toggle('tanti', ord.length > 2);
+  if (G.striscia !== chiave) {
+    G.striscia = chiave;
+    nav.replaceChildren(...ord.map(p => {
+      const b = document.createElement('button'); b.dataset.p = p; b.style.setProperty('--c', coloreDi(p));
+      b.innerHTML = '<canvas></canvas><span><span class="nome"></span><span class="tacche"><i></i><i></i><i></i><i></i><i></i></span></span>';
+      b.onclick = () => { if (G.anima) return; G.vista = p; if (p !== io() && G.R.M[p].vivo) G.bersaglio = p; disegnaGioco(); };
+      return b;
+    }));
+  }
+  for (const b of nav.children) {
+    const p = b.dataset.p, m = r.M[p], t = tavola(p, r, G.finito);
+    b.setAttribute('aria-pressed', p === G.vista); b.classList.toggle('morto', !m.vivo); b.classList.toggle('turno', !vero.finita && r.turno === p);
+    b.querySelector('.nome').textContent = p === io() ? 'Il tuo mare' : nomeDi(p);
+    b.setAttribute('aria-label', `${p === io() ? 'Il tuo mare' : 'Mare di ' + nomeDi(p)}, navi a galla ${m.vite.filter(Boolean).length} su 5`);
+    b.querySelectorAll('i').forEach((i, k) => i.classList.toggle('giu', !m.vite[k] || m.ritirato));
+    const firma = m.g.join('') + G.finito; if (b.firma !== firma || !b.larga) { b.firma = firma; const c = b.querySelector('canvas'); b.larga = c.clientWidth; miniatura(c, t); }
+  }
+}
+function flottiglia(p, r) {
+  const el = $('g-flotta'), k = p + coloreDi(p), m = r.M[p];
+  if (el.dataset.k !== k || !el.children.length) {
+    el.dataset.k = k;
+    el.replaceChildren(...R.NAVI.map((n, i) => { const o = immagineNave(i, 0, 60, coloreDi(p)), c = document.createElement('canvas'); c.width = o.width; c.height = o.height; c.getContext('2d').drawImage(o, 0, 0); c.setAttribute('role', 'img'); return c; }));
+  }
+  [...el.children].forEach((c, i) => { const giu = !m.vite[i]; c.classList.toggle('giu', giu); c.setAttribute('aria-label', giu ? affondata(i) : R.NAVI[i].nome + ' a galla'); });
+}
+
+function spostata(f, ok) { if (!ok) { suona('no'); vibra(30); return; } G.bozza = f; suona('posa'); vibra(12); disegnaGioco(); }
+$('p-mescola').onclick = () => { G.bozza = R.flottaCasuale(); suona('posa'); disegnaGioco(); };
+$('p-pronto').onclick = () => { if (!R.valida(G.bozza)) return; G.S.f = G.bozza; suona('arriva'); pubblica(); aggiorna(); };
+
+$('g-audio').innerHTML = AUDIO[muto];
+$('g-audio').onclick = () => { zitto(!muto); $('g-audio').innerHTML = AUDIO[muto]; };
+$('g-esci').onclick = () => { if (G.finito) return esci(); $('esci').showModal(); };
+$('x-no').onclick = () => $('esci').close();
+$('x-si').onclick = () => { $('esci').close(); esci(); };
+
+function esci() {
+  const g = G; if (!g) return vai('casa');
+  if (g.tipo === 'rete' && g.rete) {
+    const inGioco = g.stanza?.ord?.includes(io()) && !g.finito;
+    if (inGioco) g.S.x.push([io(), g.fase === 'gioco' && g.R ? g.R.n : 0]);
+    g.S.u = 1; pubblica();
+    // a partita in corso gli altri devono poter leggere l'uscita; altrimenti si ripuliscono i server
+    const via = inGioco ? [] : [g.S.p, ...[...g.P].filter(([, q]) => q.st.u).map(([p]) => p)];
+    g.rete.chiudi(via);
+  }
+  G = null; dimentica(); togliCancelletto(); if ($('fine').open) $('fine').close(); vai('casa'); lampada?.release?.().catch(() => {}); lampada = null;
+}
+
+// ───────────────────────── fine ─────────────────────────
+
+function mostraFine() {
+  const r = G.R, vinto = r.vince === io(), z = G.stanza;
+  $('f-titolo').textContent = vinto ? 'Vittoria!' : r.vince ? `Vince ${nomeDi(r.vince)}` : 'Partita chiusa';
+  const riti = z.ord.filter(p => p !== io() && r.M[p].ritirato).map(nomeDi);
+  $('f-testo').textContent = vinto ? (riti.length === z.ord.length - 1 ? `${elenco(riti)} ${riti.length > 1 ? 'hanno' : 'ha'} lasciato il mare.` : 'La tua flotta è padrona del mare.') : 'La tua flotta è sul fondo. La rivincita è lì sotto.';
+  $('f-pavese').innerHTML = vinto ? `<svg viewBox="0 0 400 64">${pavese('VITTORIAVITTORIA', [0, 8], [400, 8], 44, .95)}</svg>` : '';
+  $('f-dati').replaceChildren(...z.ord.map(p => {
+    const m = r.M[p], tr = document.createElement('tr');
+    [nomeDi(p) + (p === io() ? ' (tu)' : ''), m.spari, m.spari ? Math.round(m.segno / m.spari * 100) + '%' : '–', m.affondate].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    return tr;
+  }));
+  aggiornaRivincita(); G.mostrato = true; $('fine').showModal(); suona(vinto ? 'vince' : 'perde'); vibra(vinto ? [60, 60, 60, 60, 200] : 200);
+}
+function aggiornaRivincita() {
+  const b = $('f-rivincita'); if (!G) return;
+  if (G.tipo === 'solo') { b.disabled = false; b.textContent = 'Rivincita'; return; }
+  const z = G.stanza, altri = z.ord.filter(p => p !== io() && !statoDi(p)?.u);
+  if (!altri.length) { b.disabled = true; b.textContent = 'Non è rimasto nessuno'; return; }
+  const voglio = G.S.w > z.g, mancano = altri.filter(p => !(statoDi(p)?.w > z.g));
+  b.disabled = voglio; b.textContent = voglio ? `Aspetto ${elenco(mancano.map(nomeDi))}…` : mancano.length < altri.length ? `Rivincita: ${elenco(altri.filter(p => !mancano.includes(p)).map(nomeDi))} ci sta` : 'Rivincita';
+}
+$('f-rivincita').onclick = () => {
+  if (G.tipo === 'solo') { $('fine').close(); return giocaSolo(); }
+  G.S.w = G.stanza.g + 1; pubblica(); aggiorna(); aggiornaRivincita();
+};
+$('f-guarda').onclick = () => { $('fine').close(); scrivi(['Tocca i mari in alto per vedere dove erano le navi']); $('g-turno').textContent = 'Partita finita'; mostraRiapri(); };
+$('f-esci').onclick = () => esci();
+$('fine').addEventListener('cancel', e => { e.preventDefault(); $('f-guarda').click(); });
+function mostraRiapri() { const b = $('g-escludi'); b.hidden = false; b.textContent = 'Torna al risultato'; b.onclick = () => { b.hidden = true; aggiornaRivincita(); $('fine').showModal(); }; }
+
+// ───────────────────────── da solo ─────────────────────────
+
+function giocaSolo() {
+  const S = nuovoStato('tu0', pulito(MEM.leggi('nome') || 'Tu')), ord = Math.random() < .5 ? ['tu0', 'computer'] : ['computer', 'tu0'];
+  G = { tipo: 'solo', S, stanza: { rv: 1, k: 'tu0', max: 2, ancora: true, g: 1, ord }, P: new Map([['computer', { st: { ...nuovoStato('computer', 'Nemo'), g: 1, f: R.flottaCasuale() }, seen: 0 }]]), arrivi: [], linea: [1, 1], visti: 0, firma: '', vista: null, da: Date.now() };
+  G.S.g = 1; aggiorna(); luceAccesa();
+}
+function tiraComputer() {
+  const b = G.P.get('computer').st; b.c += R.scriviColpo(G.stanza.ord.indexOf('tu0'), R.mossaComputer(G.R.M.tu0)); aggiorna();
+}
+
+// ───────────────────────── vita della pagina ─────────────────────────
+
+let lampada = null; // tiene acceso lo schermo durante la partita
+async function luceAccesa() { try { if (!lampada || lampada.released) lampada = await navigator.wakeLock?.request('screen'); } catch { /* non permesso */ } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && G) luceAccesa(); });
+
+setInterval(() => { // ricontrolla presenze e attese anche quando non arriva nulla
+  if (!G || G.tipo !== 'rete') return;
+  if (['cerca', 'sala', 'piena', undefined].includes(G.fase)) { guidaStanza(); disegnaSala(); }
+  else if (G.finito) { guidaStanza(); if ($('fine').open) aggiornaRivincita(); }
+  else if (!G.anima) disegnaGioco();
+}, 2000);
+
+const recente = d => d?.codice && d.S && Date.now() - d.t < 6 * 3600e3 ? d : null;
+function riprendi(d) { avvia({ codice: d.codice, S: d.S, stanza: d.stanza, ripresa: true }); }
+function preparaRiprendi() {
+  const d = recente(MEM.leggi('partita')), b = $('riprendi'); b.hidden = !d;
+  if (d) { b.textContent = `Riprendi la partita ${d.codice}`; b.onclick = () => riprendi(d); }
+  $('v-crea').className = d ? 'b2' : 'b1';
+}
+function daIndirizzo() {
+  const c = location.hash.slice(1).toUpperCase(); if (!/^[A-Z]{5}$/.test(c) || [...c].some(l => !LETTERE.includes(l))) return false;
+  if (G?.codice === c) return true;
+  const d = recente(MEM.leggi('partita')); if (d?.codice === c) { riprendi(d); return true; }
+  if (G) return false;
+  apriEntra(c); return true;
+}
+addEventListener('hashchange', daIndirizzo);
+const qui = recente(MEM.leggi('partita', 'sessionStorage'));
+if (qui && (!location.hash || location.hash.slice(1).toUpperCase() === qui.codice)) riprendi(qui); // pagina ricaricata a metà partita
+else if (!daIndirizzo()) preparaRiprendi();
+
+window.__bn = { get G() { return G; }, fase: () => G && fase(), dati: () => dati(), ridisegna: () => disegnaGioco() }; // usato solo dalle prove automatiche

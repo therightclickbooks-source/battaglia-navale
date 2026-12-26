@@ -1,0 +1,125 @@
+// Prove complete con telefoni simulati (Chromium) e server di messaggi locale. Uso: node telefoni.mjs [cartella foto]
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { sito, broker } from './server.mjs';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const foto = process.argv[2];
+const web = await sito(8090), br = await chromium.launch(), errori = [], attese = ms => new Promise(r => setTimeout(r, ms));
+const brk = {}; for (const p of [9201, 9202, 9203]) brk[p] = await broker(p);
+
+async function telefono(nome, porte = [9201], calmo = true) {
+  const c = await br.newContext({ ...devices['Galaxy S9+'], viewport: { width: 384, height: 740 }, deviceScaleFactor: foto ? 2 : 1, reducedMotion: calmo ? 'reduce' : 'no-preference' });
+  const p = await c.newPage(); p.nome = nome; p.base = `http://localhost:8090/?sparito=15000&server=${porte.map(x => 'ws://localhost:' + x).join()}`;
+  p.on('pageerror', e => errori.push(`${nome}: ${e.stack}`));
+  return p;
+}
+const crea = async (p, quanti = 2) => { await p.goto(p.base); await p.click('#v-crea'); await p.fill('#c-nome', p.nome); await p.click(`label:has(#q${quanti})`); await p.click('#crea .b1'); return p.evaluate(() => __bn.G.codice); };
+const entra = async (p, cod) => { await p.goto(p.base + '#' + cod); await p.fill('#e-nome', p.nome); await p.click('#entra .b1'); };
+const inFase = (p, f, t = 12000) => p.waitForFunction(f => window.__bn?.G && __bn.fase() === f && __bn.G.fase === f, f, { timeout: t });
+const pronto = async p => { await inFase(p, 'posa'); await p.click('#p-pronto'); };
+const registro = p => p.evaluate(() => __bn.dati().log.map(e => [e.tipo, __bn.G.S.p === e.da ? '' : '', e.da, e.a, e.c, e.esito].join('/')).join(' '));
+async function uguali(...pp) { const n = await Promise.all(pp.map(registro)); for (let k = 0; k < 40 && new Set(n).size > 1; k++) { await attese(150); (await Promise.all(pp.map(registro))).forEach((v, i) => { n[i] = v; }); } assert.equal(new Set(n).size, 1, 'i telefoni non vedono la stessa partita'); return n[0]; }
+const puoSparare = p => p.waitForFunction(() => document.querySelector('#gioco.mio') && !__bn.G.anima && __bn.G.vista !== __bn.G.S.p && __bn.G.bersaglio === __bn.G.vista, null, { timeout: 15000 });
+async function tocca(p, c) { const b = await p.locator('#g-tela').boundingBox(), o = Math.max(15, b.width * .045), L = (b.width - o - 3) / 10; await p.touchscreen.tap(b.x + o + (c % 10 + .5) * L, b.y + o + ((c / 10 | 0) + .5) * L); }
+// casella del mare mostrato: con colpo=true una nave, altrimenti acqua
+const cerca = (p, colpo) => p.evaluate(colpo => { const m = __bn.dati().M[__bn.G.vista]; return [...m.g.keys()].find(c => !m.g[c] && (m.mappa[c] >= 0) === colpo); }, colpo);
+async function spara(p, colpo) { await puoSparare(p); const n = await p.evaluate(() => __bn.G.S.c.length); await tocca(p, await cerca(p, colpo)); await p.waitForFunction(n => __bn.G.S.c.length > n, n, { timeout: 4000 }); }
+const turno = async pp => { for (let k = 0; k < 80; k++) { for (const p of pp) if (await p.evaluate(() => { const r = __bn.dati(); return !r.finita && r.turno === __bn.G.S.p; })) return p; await attese(100); } throw new Error('nessuno ha il turno'); };
+const scatta = (p, n) => foto && p.screenshot({ path: `${foto}/${n}.png` });
+
+const PROVE = {
+  async 'due giocatori: partita intera, rivincita, pagina ricaricata, resa'() {
+    const a = await telefono('Marco'), b = await telefono('Giulia'), cod = await crea(a);
+    await entra(b, cod); await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
+    let x = await turno([a, b]); const primo = x; await spara(x, false); await attese(400); x = await turno([a, b]); assert.notEqual(x, primo, 'dopo acqua passa il turno'); await spara(x, false);
+    x = await turno([a, b]); assert.equal(x, primo);
+    for (let i = 0; i < 17; i++) await spara(x, true);
+    await Promise.all([a, b].map(p => p.waitForSelector('#fine[open]', { timeout: 15000 })));
+    await uguali(a, b); assert.match(await x.textContent('#f-titolo'), /Vittoria/); const y = x === a ? b : a; assert.match(await y.textContent('#f-titolo'), new RegExp('Vince ' + x.nome));
+    await scatta(x, 'vittoria'); await scatta(y, 'sconfitta');
+    await a.click('#f-rivincita'); await b.waitForFunction(() => /ci sta/.test(document.querySelector('#f-rivincita').textContent), null, { timeout: 5000 }); await b.click('#f-rivincita');
+    await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
+    x = await turno([a, b]); assert.notEqual(x, primo, 'nella rivincita comincia l\'altro');
+    await spara(x, true); await spara(x, false); await uguali(a, b);
+    await b.reload(); await inFase(b, 'gioco'); await uguali(a, b); // b ha perso la memoria della pagina, non la partita
+    x = await turno([a, b]); await spara(x, true); await uguali(a, b);
+    await a.click('#g-esci'); await a.click('#x-si'); await b.waitForSelector('#fine[open]', { timeout: 10000 }); assert.match(await b.textContent('#f-titolo'), /Vittoria/); assert.match(await b.textContent('#f-testo'), /Marco/);
+    assert.ok(await a.isVisible('#v-crea')); assert.ok(!(await a.isVisible('#riprendi')));
+  },
+  async 'quattro giocatori: eliminato, sparito ed escluso, vincitore'() {
+    const pp = await Promise.all(['Anna', 'Bruno', 'Carla', 'Dino'].map(n => telefono(n))), cod = await crea(pp[0], 4);
+    await Promise.all(pp.slice(1).map(p => entra(p, cod))); await Promise.all(pp.map(pronto)); await Promise.all(pp.map(p => inFase(p, 'gioco')));
+    let x = await turno(pp); await spara(x, true); await attese(500); await scatta(x, 'quattro');
+    for (let i = 0; i < 16; i++) await spara(x, true); // affonda del tutto il primo bersaglio
+    await uguali(...pp); let vivi = []; for (const p of pp) if (await p.evaluate(() => __bn.dati().M[__bn.G.S.p].vivo)) vivi.push(p); assert.equal(vivi.length, 3);
+    await spara(x, false); x = await turno(vivi); await x.context().close(); pp.splice(pp.indexOf(x), 1); vivi.splice(vivi.indexOf(x), 1); // sparisce chi ha il turno
+    await vivi[0].waitForSelector('#g-escludi:not([hidden])', { timeout: 60000 }); assert.match(await vivi[0].textContent('#g-escludi'), new RegExp(x.nome)); await scatta(vivi[0], 'sparito'); await vivi[0].click('#g-escludi');
+    await uguali(...pp); x = await turno(vivi); for (let i = 0; i < 17; i++) await spara(x, true);
+    await Promise.all(pp.map(p => p.waitForSelector('#fine[open]', { timeout: 15000 }))); await uguali(...pp); await scatta(x, 'fine4');
+  },
+  async 'tre server: ne cade uno, poi tutti, poi tornano'() {
+    const P = [9211, 9212, 9213], b3 = {}; for (const p of P) b3[p] = await broker(p);
+    const a = await telefono('Ugo', P), b = await telefono('Lia', P), cod = await crea(a); await entra(b, cod);
+    await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
+    let x = await turno([a, b]); await spara(x, true); await uguali(a, b); b3[9211].chiudi(); await spara(x, true); await uguali(a, b);
+    b3[9212].chiudi(); b3[9213].chiudi(); await a.waitForFunction(() => /mi ricollego/.test(document.querySelector('#g-testo').textContent), null, { timeout: 8000 });
+    await spara(x, false); await attese(1500); // colpo sparato senza rete
+    b3[9212] = await broker(9212); const prima = Date.now(); const r = await uguali(a, b).catch(() => null) || (await attese(6000), await uguali(a, b)); console.log(`   ripresa in ${((Date.now() - prima) / 1000).toFixed(1)} s`);
+    assert.equal(r.split(' ').length, 3); const y = await turno([a, b]); assert.notEqual(y, x); await spara(y, true); await uguali(a, b);
+  },
+  async 'dentro Claude: due schede si collegano con la room della pagina'() {
+    const c = await br.newContext({ ...devices['Galaxy S9+'], reducedMotion: 'reduce' });
+    await c.addInitScript(() => { // imitazione della room descritta nella documentazione: presenza congelata, un giro di annunci
+      const io = Math.random().toString(36).slice(2), ge = o => { if (o && typeof o === 'object') { Object.values(o).forEach(ge); Object.freeze(o); } return o; };
+      window.claude = { use: async n => n !== 'room' ? null : { join: async nome => {
+        const ch = new BroadcastChannel(nome), altri = new Map(), ascolta = new Set(); let mia = {};
+        const peers = () => [{ peer: io, sameTab: true, isMe: true, presence: ge({ ...mia }) }, ...altri.values()], dillo = () => ascolta.forEach(f => f({ peers: peers() }));
+        const annuncia = () => ch.postMessage({ da: io, mia }); ch.onmessage = ({ data }) => { if (data.via) altri.delete(data.da); else { const nuovo = !altri.has(data.da); altri.set(data.da, { peer: data.da, sameTab: false, isMe: true, presence: ge(data.mia) }); if (nuovo) annuncia(); } dillo(); };
+        annuncia(); addEventListener('pagehide', () => ch.postMessage({ da: io, via: 1 }));
+        return { presence: async p => { if (JSON.stringify(p).length > 4096) throw { code: 'invalid_argument' }; mia = JSON.parse(JSON.stringify({ ...mia, ...p })); annuncia(); dillo(); }, onPeers: f => { ascolta.add(f); queueMicrotask(dillo); return () => ascolta.delete(f); }, onConnection: f => { queueMicrotask(() => f(true)); return () => {}; }, leave: async () => ch.postMessage({ da: io, via: 1 }) };
+      } } };
+    });
+    const nuovo = async n => { const p = await c.newPage(); p.nome = n; p.base = 'http://localhost:8090/'; p.on('pageerror', e => errori.push(`${n}: ${e.stack}`)); return p; };
+    const a = await nuovo('Tina'), b = await nuovo('Gino'), cod = await crea(a); assert.ok(!(await a.isVisible('#s-invia'))); await scatta(a, 'claude');
+    await b.goto(b.base); await b.click('#v-entra'); await b.fill('#e-nome', 'Gino'); await b.fill('#e-codice', cod); await b.click('#entra .b1');
+    await inFase(a, 'posa'); await inFase(b, 'posa'); for (const p of [a, b]) { await p.bringToFront(); await p.click('#p-pronto'); } await inFase(a, 'gioco'); await inFase(b, 'gioco');
+    const x = await turno([a, b]); await x.bringToFront(); await spara(x, true); await spara(x, false); await uguali(a, b); const y = x === a ? b : a; await y.bringToFront(); await spara(y, true); await uguali(a, b);
+    await y.reload(); await inFase(y, 'gioco'); await uguali(a, b);
+  },
+  async 'uscire a colpo in volo, subito o a metà esplosione, e ricominciare'() {
+    const p = await telefono('Zoe', [9201], false); await p.goto(p.base);
+    for (const ritardo of [0, 150, 450, 700, 1000]) {
+      await p.click('#v-solo'); await pronto(p); await inFase(p, 'gioco'); await puoSparare(p); await tocca(p, await cerca(p, ritardo % 100 === 50 || !ritardo)); await attese(ritardo);
+      await p.click('#g-esci'); await p.click('#x-si'); assert.ok(await p.isVisible('#v-crea')); await attese(ritardo === 450 ? 900 : 60);
+    }
+    await p.click('#v-solo'); await pronto(p); await spara(p, true); await puoSparare(p); assert.equal(await p.evaluate(() => __bn.G.visti >= 1 && !__bn.G.scena), true);
+  },
+  async 'stanza inesistente, stanza piena, chi esce dalla sala'() {
+    const s = await telefono('Solo'); await entra(s, 'ZZZZZ'); await s.waitForFunction(() => /Nessuno risponde/.test(document.querySelector('#s-linea').textContent), null, { timeout: 14000 });
+    const a = await telefono('Ada'), b = await telefono('Bea'), c = await telefono('Ciro'), cod = await crea(a);
+    await entra(b, cod); await inFase(b, 'posa'); await entra(c, cod); await inFase(c, 'piena'); assert.match(await c.textContent('#s-titolo'), /piena/);
+    const d = await telefono('Dan'), e = await telefono('Eva'), k = await crea(d, 3); await entra(e, k); await d.waitForFunction(() => document.querySelectorAll('#s-equipaggi li:not(.vuoto)').length === 2);
+    await e.click('#sala .indietro'); await d.waitForFunction(() => document.querySelectorAll('#s-equipaggi li:not(.vuoto)').length === 1, null, { timeout: 5000 });
+    await e.goto('about:blank'); await entra(e, k); await d.waitForSelector('#s-inizia:not([hidden])'); await d.click('#s-inizia'); await Promise.all([inFase(d, 'posa'), inFase(e, 'posa')]);
+  },
+  async 'disposizione: trascina, gira, rifiuta i contatti; poi gioco da solo fino in fondo'() {
+    const p = await telefono('Lea'); await p.goto(p.base); await p.click('#v-solo'); await inFase(p, 'posa');
+    await p.evaluate(() => { __bn.G.bozza = [[0, 0], [20, 0], [40, 0], [60, 0], [80, 0]]; document.querySelector('#g-tela').focus(); }); await attese(2200);
+    await p.evaluate(() => 0); const b = await p.locator('#g-tela').boundingBox(), o = Math.max(15, b.width * .045), L = (b.width - o - 3) / 10, xy = c => [b.x + o + (c % 10 + .5) * L, b.y + o + ((c / 10 | 0) + .5) * L];
+    await p.click('#p-mescola'); await p.evaluate(() => { __bn.G.bozza = [[0, 0], [20, 0], [40, 0], [60, 0], [80, 0]]; dispatchEvent(new Event('x')); }); await p.evaluate(() => { __bn.ridisegna(); });
+    const trascina = async (da, a) => { await p.mouse.move(...xy(da)); await p.mouse.down(); await p.mouse.move(...xy(a), { steps: 6 }); await p.mouse.up(); };
+    const f = () => p.evaluate(() => __bn.G.bozza);
+    await trascina(81, 88); assert.deepEqual((await f())[4], [87, 0]); await trascina(88, 68); assert.deepEqual((await f())[4], [67, 0]);
+    await trascina(68, 63); assert.deepEqual((await f())[4], [67, 0], 'non deve potersi appoggiare a un\'altra nave');
+    await tocca(p, 67); assert.equal((await f())[4][1], 1); await scatta(p, 'posa');
+    await p.click('#p-pronto'); await inFase(p, 'gioco');
+    for (let k = 0; k < 150 && !(await p.evaluate(() => __bn.dati().finita)); k++) { await p.waitForFunction(() => __bn.dati().finita || (document.querySelector('#gioco.mio') && !__bn.G.anima && __bn.G.vista === 'computer'), null, { timeout: 25000 }); if (await p.evaluate(() => __bn.dati().finita)) break; await spara(p, k !== 1); }
+    await p.waitForSelector('#fine[open]', { timeout: 15000 }); await p.click('#f-guarda'); await p.click('#g-mari button:last-child'); assert.ok(await p.isVisible('#g-escludi')); await scatta(p, 'guarda');
+    await p.click('#g-escludi'); await p.click('#f-rivincita'); await inFase(p, 'posa');
+  },
+};
+const solo = process.env.PROVA, t0 = Date.now();
+const esiti = await Promise.all(Object.entries(PROVE).filter(([n]) => !solo || n.includes(solo)).map(async ([n, f]) => { const t = Date.now(); try { await f(); console.log(`ok   ${n} (${((Date.now() - t) / 1000).toFixed(0)} s)`); return true; } catch (e) { console.log(`NO   ${n}\n     ${e.stack.split('\n').slice(0, 9).join('\n     ')}`); return false; } }));
+if (errori.length) console.log('errori in pagina:\n' + [...new Set(errori)].join('\n'));
+console.log(`${esiti.filter(Boolean).length}/${esiti.length} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+await br.close(); process.exit(esiti.every(Boolean) && !errori.length ? 0 : 1);

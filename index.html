@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Battaglia navale</title>
+<meta name="claude:search" content="Battaglia navale per due, tre o quattro giocatori, ognuno dal proprio telefono, oppure da soli contro il computer. Si crea una stanza, si passa il codice, si dispongono cinque navi e si spara a turno toccando le caselle. Grafica da manifesto marittimo: mare turchese, cielo giallo, navi in mimetica a zig-zag, bandiere di segnalazione. Gioco tipo Battleship.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Ognuno dal proprio telefono: disponi la flotta, scegli la casella, spara.">
+<meta name="theme-color" content="#063f47">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Battaglia navale: ti sfido!">
+<meta property="og:description" content="Apri il link, disponi le tue navi e spara. Niente da installare.">
+<meta property="og:image" content="https://therightclickbooks-source.github.io/battaglia-navale/img/anteprima.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icona-192.png">
+<link rel="apple-touch-icon" href="img/icona-192.png">
+<link rel="preload" href="fonts/stencil.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/stile.css">
+</head>
+<body>
+
+<section id="casa" class="schermo attivo">
+  <svg id="manifesto" viewBox="42 0 316 470" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+    <defs>
+      <clipPath id="scafo"><path d="M30 325L375 311Q366 346 348 384H66Q42 352 30 325Z"/></clipPath>
+      <linearGradient id="acqua" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18a3a5"/><stop offset="1" stop-color="#0c6f78"/></linearGradient>
+    </defs>
+    <rect x="-400" y="-600" width="2000" height="920" fill="#ffcf3f"/>
+    <circle cx="288" cy="196" r="82" fill="#fff0bd"/>
+    <path d="M-400 320V300Q-120 292 -40 268Q30 246 62 210Q76 196 90 200Q104 206 116 222Q128 214 146 186Q156 170 166 170L180 175L192 169Q206 172 222 196Q262 252 330 276Q420 300 800 304H1600V320Z" fill="#f29a3e"/>
+    <path d="M192 169Q206 172 222 196Q262 252 330 276Q420 300 800 304H1600V320H236Q212 262 196 214Z" fill="#dc7430"/>
+    <path d="M-400 320V306Q-60 304 20 300Q60 296 96 304Q160 312 240 306Q330 298 420 306L800 308H1600V320Z" fill="#b84a2a"/>
+    <rect x="-400" y="318" width="2000" height="60" fill="url(#acqua)"/>
+    <g fill="#ffe39a"><rect x="232" y="322" width="112" height="3" rx="1.5"/><rect x="376" y="328" width="60" height="3" rx="1.5"/><rect x="392" y="336" width="38" height="2.5" rx="1.2"/></g>
+    <g transform="translate(37 68) scale(.815)"><g id="fumo" fill="#fff6d8"><path d="M186 238Q176 214 150 214Q138 196 112 202Q92 186 66 198Q40 196 34 210Q58 208 72 216Q92 208 106 222Q126 216 140 230Q160 226 170 240Z"/></g>
+    <g id="nave">
+      <path d="M252 226V120" stroke="#16262c" stroke-width="3.5"/><path d="M238 142H266M242 156H262" stroke="#16262c" stroke-width="2.5"/>
+      <path d="M112 320V286H292V314Z" fill="#dfe4dc"/><path d="M112 320V304H292V314Z" fill="#aebbb7"/>
+      <path d="M222 290L230 236H270L280 290Z" fill="#f3f1e7"/><path d="M256 236H270L280 290H262Z" fill="#b8c4c0"/>
+      <path d="M226 236H276V224H234Z" fill="#16262c"/><path d="M236 246h30v6h-30z" fill="#16262c"/>
+      <path d="M164 290L168 240H204L208 290Z" fill="#e6402e"/><path d="M190 240H204L208 290H193Z" fill="#b92e20"/><path d="M167 250L168 236H204L205 250Z" fill="#16262c"/>
+      <path d="M126 290L130 258H152L156 290Z" fill="#f3f1e7"/><path d="M143 258H152L156 290H146Z" fill="#b8c4c0"/>
+      <g stroke="#16262c" stroke-width="4" stroke-linecap="round"><path d="M322 292L378 278M322 299L380 286M296 274L346 260M84 302L26 294M84 308L26 301"/></g>
+      <path d="M290 314V296Q292 285 306 285H320Q330 288 330 300V313Z" fill="#f3f1e7"/><path d="M290 314V304H330V313Z" fill="#b8c4c0"/>
+      <path d="M270 288V276Q272 266 284 266H294Q302 268 302 280V288Z" fill="#f3f1e7"/><path d="M270 288V280H302V288Z" fill="#b8c4c0"/>
+      <path d="M78 322V308Q80 296 92 296H104Q114 298 114 308V320Z" fill="#f3f1e7"/><path d="M78 322V312H114V320Z" fill="#b8c4c0"/>
+      <g clip-path="url(#scafo)">
+        <rect x="20" y="300" width="370" height="90" fill="#f3f1e7"/>
+        <path d="M20 300H70L118 390H52ZM120 300H146L104 390H92ZM170 300H214L262 390H196ZM246 300H262L300 390H288ZM290 300H330L292 390H266ZM352 300H390V340L336 390H322Z" fill="#16262c"/>
+        <path d="M70 300H92L140 390H118ZM214 300H232L280 390H262ZM330 300H346L310 390H292Z" fill="#e6402e"/>
+        <path d="M20 352Q200 366 380 340V400H20Z" fill="#062e38" opacity=".28"/>
+      </g>
+      <g id="pavese"></g>
+    </g></g>
+    <path d="M-400 372Q-370 364 -340 372T-280 372T-220 372T-160 372T-100 372T-40 372T20 372T80 372T140 372T200 372T260 372T320 372T380 372T440 372T500 372T560 372T620 372T680 372T740 372T800 372H1600V480H-400Z" fill="#0c6f78"/>
+    <path d="M312 380Q326 354 350 352Q342 362 358 366Q346 372 372 381ZM80 381Q68 368 50 370Q58 376 40 382Z" fill="#e9fbf6"/>
+    <path d="M-400 402Q-360 392 -320 402T-240 402T-160 402T-80 402T0 402T80 402T160 402T240 402T320 402T400 402T480 402T560 402T640 402T720 402T800 402H1600V480H-400Z" fill="#095661"/>
+    <path d="M-380 436Q-335 424 -290 436T-200 436T-110 436T-20 436T70 436T160 436T250 436T340 436T430 436T520 436T610 436T700 436T790 436H1600V480H-400Z" fill="#063f47"/>
+  </svg>
+  <h1>Battaglia<br>navale</h1>
+  <div class="azioni">
+    <button id="riprendi" class="b1" hidden></button>
+    <button id="v-crea" class="b1">Sfida un amico</button>
+    <div class="due"><button id="v-entra" class="b2">Ho un codice</button><button id="v-solo" class="b2">Gioca da solo</button></div>
+  </div>
+</section>
+
+<section id="crea" class="schermo modulo">
+  <header><button class="indietro" aria-label="Torna indietro"></button><h2>Nuova partita</h2></header>
+  <form>
+    <label for="c-nome">Il tuo nome</label>
+    <input id="c-nome" maxlength="12" autocomplete="nickname" enterkeyhint="done" required>
+    <fieldset><legend>In quanti siete?</legend><div class="scelta" id="c-quanti">
+      <label><input type="radio" name="quanti" id="q2" value="2" checked><span><b>2</b>testa a testa</span></label>
+      <label><input type="radio" name="quanti" id="q3" value="3"><span><b>3</b>tutti contro tutti</span></label>
+      <label><input type="radio" name="quanti" id="q4" value="4"><span><b>4</b>tutti contro tutti</span></label>
+    </div></fieldset>
+    <label class="levetta"><input type="checkbox" id="c-ancora" checked><i></i><span>Chi colpisce spara ancora<small>Partite più veloci. Spento: un colpo a testa.</small></span></label>
+    <button class="b1">Crea la stanza</button>
+  </form>
+</section>
+
+<section id="entra" class="schermo modulo">
+  <header><button class="indietro" aria-label="Torna indietro"></button><h2>Entra nella stanza</h2></header>
+  <form>
+    <label for="e-nome">Il tuo nome</label>
+    <input id="e-nome" maxlength="12" autocomplete="nickname" enterkeyhint="next" required>
+    <label for="e-codice">Codice di cinque lettere</label>
+    <input id="e-codice" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" required>
+    <div id="e-bandiere" class="codice" aria-hidden="true"></div>
+    <p class="errore" id="e-errore" role="alert"></p>
+    <button class="b1">Entra</button>
+  </form>
+</section>
+
+<section id="sala" class="schermo modulo">
+  <header><button class="indietro" aria-label="Esci dalla stanza"></button><h2 id="s-titolo">Aspetto l'avversario</h2></header>
+  <div class="corpo">
+    <div id="s-codice" class="codice grande"></div>
+    <div id="s-invito">
+      <p id="s-come"></p>
+      <button id="s-invia" class="b1">Manda il link</button>
+      <button id="s-copia" class="b2">Copia il link</button>
+      <div id="s-qr"></div>
+      <p id="s-qrtesto" class="piccolo">È qui con te? Fagli inquadrare questo con la fotocamera.</p>
+    </div>
+    <ul id="s-equipaggi"></ul>
+    <button id="s-inizia" class="b1" hidden>Iniziate senza aspettare altri</button>
+    <p id="s-linea" class="piccolo" role="status"></p>
+  </div>
+</section>
+
+<section id="gioco" class="schermo">
+  <header>
+    <button id="g-esci" class="indietro" aria-label="Esci dalla partita"></button>
+    <p id="g-turno" role="status"></p>
+    <button id="g-audio" aria-label="Suoni"></button>
+  </header>
+  <nav id="g-mari" aria-label="Mari dei giocatori"></nav>
+  <div id="g-tavolo"><canvas id="g-tela" tabindex="0" aria-label="Tabellone. Usa le frecce per mirare e Invio per sparare."></canvas></div>
+  <div id="g-sotto">
+    <p id="g-testo" aria-live="polite"></p>
+    <div id="g-flotta"></div>
+    <div id="g-posa"><button id="p-mescola" class="b2">Mescola</button><button id="p-pronto" class="b1">Sono pronto</button></div>
+    <button id="g-escludi" class="b2" hidden></button>
+  </div>
+</section>
+
+<dialog id="fine"><div id="f-pavese"></div><h2 id="f-titolo"></h2><p id="f-testo"></p><table><thead><tr><th>Giocatore</th><th>Colpi</th><th>A segno</th><th>Affondate</th></tr></thead><tbody id="f-dati"></tbody></table><button id="f-rivincita" class="b1">Rivincita</button><div class="due"><button id="f-guarda" class="b2">Guarda i mari</button><button id="f-esci" class="b2">Esci</button></div></dialog>
+<dialog id="esci"><h2>Abbandoni la partita?</h2><p>La tua flotta si arrende e non potrai rientrare.</p><div class="due"><button id="x-no" class="b2">Resto</button><button id="x-si" class="b1">Mi arrendo</button></div></dialog>
+<div id="avviso" role="status"></div>
+
+<script src="vendor/qrcode.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
