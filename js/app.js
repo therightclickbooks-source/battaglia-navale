@@ -339,7 +339,7 @@ async function racconta(e, valida) {
   const cas = R.nomeCasella(e.c), su = e.a === io() ? 'te' : nomeDi(e.a), molti = G.stanza.ord.length > 2 && !mio && e.a !== io();
   if (e.tipo === 'sonar') {
     const zona = `${R.nomeCasella(e.zona[0])}-${R.nomeCasella(e.zona.at(-1))}`, n = e.trovate.length;
-    scrivi([mio ? `Il tuo sonar ascolta ${zona}` : `${chi} usa il sonar su ${e.a === io() ? 'di te' : su}: ${zona}`]); G.scena = true; suona('sonar'); commenta(); $('g-turno').textContent = mio ? 'Sonar!' : `Sonar di ${chi}`; if (e.a === io()) vibra([40, 60, 40]);
+    scrivi([mio ? `Il tuo sonar ascolta ${zona}` : `${chi} usa il sonar su ${e.a === io() ? 'di te' : su}: ${zona}`]); G.scena = true; suona('sonar'); commenta(); if (e.a === io()) vibra([40, 60, 40]);
     await mare.sonar(e.zona, mio ? e.trovate : null, () => { suona('eco'); vibra(30); });
     if (valida() && mio) scrivi([['voce', n ? `Trovat${n > 1 ? 'e' : 'a'} ${n} casell${n > 1 ? 'e' : 'a'} di nave: spara!` : 'Qui è solo acqua: spara altrove']]);
     return;
@@ -455,7 +455,7 @@ function disegnaGioco() {
   if (mare.modo === 'guarda') mare.mira = null;
   sez.classList.toggle('mio', tocca);
   const vivo = vero.M[io()].vivo;
-  $('g-turno').textContent = vero.finita && !G.anima ? 'Partita finita' : tocca ? (z.ord.length > 2 && G.vista !== io() && vero.M[G.vista].vivo ? `Spara a ${nomeDi(G.vista)}` : 'Tocca a te: spara') : !vivo ? 'Flotta affondata' : G.anima ? (r.turno === io() ? 'Fuoco!' : `Spara ${nomeDi(r.turno ?? io())}`) : `Tocca a ${nomeDi(vero.turno)}`;
+  $('g-turno').textContent = vero.finita && !G.anima ? 'Partita finita' : tocca ? (z.ord.length > 2 && G.vista !== io() && vero.M[G.vista].vivo ? `Spara a ${nomeDi(G.vista)}` : 'Tocca a te: spara') : !vivo ? 'Flotta affondata' : G.anima ? (G.R.log[G.visti]?.tipo === 'sonar' ? (G.R.log[G.visti].da === io() ? 'Sonar!' : `Sonar di ${nomeDi(G.R.log[G.visti].da)}`) : r.turno === io() ? 'Fuoco!' : `Spara ${nomeDi(r.turno ?? io())}`) : `Tocca a ${nomeDi(vero.turno)}`;
   striscia(r, vero);
   disegnaCorsa();
   flottiglia(G.vista, r);
