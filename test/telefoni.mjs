@@ -21,7 +21,7 @@ const inFase = (p, f, t = 12000) => p.waitForFunction(f => window.__bn?.G && __b
 const pronto = async p => { await inFase(p, 'posa'); await p.click('#p-pronto'); };
 const registro = p => p.evaluate(() => __bn.dati().log.map(e => [e.tipo, __bn.G.S.p === e.da ? '' : '', e.da, e.a, e.c, e.esito].join('/')).join(' '));
 async function uguali(...pp) { const n = await Promise.all(pp.map(registro)); for (let k = 0; k < 40 && new Set(n).size > 1; k++) { await attese(150); (await Promise.all(pp.map(registro))).forEach((v, i) => { n[i] = v; }); } assert.equal(new Set(n).size, 1, 'i telefoni non vedono la stessa partita'); return n[0]; }
-const puoSparare = p => p.waitForFunction(() => document.querySelector('#gioco.mio') && !__bn.G.anima && __bn.G.vista !== __bn.G.S.p && __bn.G.bersaglio === __bn.G.vista, null, { timeout: 15000 });
+const puoSparare = (p, t = 15000) => p.waitForFunction(() => document.querySelector('#gioco.mio') && !__bn.G.anima && __bn.G.vista !== __bn.G.S.p && __bn.G.bersaglio === __bn.G.vista, null, { timeout: t });
 async function tocca(p, c) { const b = await p.locator('#g-tela').boundingBox(), o = Math.max(15, b.width * .045), L = (b.width - o - 3) / 10; await p.touchscreen.tap(b.x + o + (c % 10 + .5) * L, b.y + o + ((c / 10 | 0) + .5) * L); }
 // casella del mare mostrato: con colpo=true una nave, altrimenti acqua
 const cerca = (p, colpo) => p.evaluate(colpo => { const m = __bn.dati().M[__bn.G.vista]; return [...m.g.keys()].find(c => !m.g[c] && (m.mappa[c] >= 0) === colpo); }, colpo);
@@ -74,6 +74,16 @@ const PROVE = {
     const x = await turno([a, b]), y = x === a ? b : a; for (let i = 0; i < 17; i++) await spara(x, true); await Promise.all([a, b].map(p => p.waitForSelector('#fine[open]', { timeout: 15000 })));
     await y.click('#f-esci'); assert.match(await y.textContent('#riprendi'), new RegExp(cod)); await y.click('#riprendi'); await y.waitForSelector('#fine[open]', { timeout: 9000 }); await x.click('#f-rivincita'); await x.waitForFunction(() => /Aspetto/.test(document.querySelector('#f-rivincita').textContent)); await y.click('#f-rivincita');
     await Promise.all([a, b, n].map(p => inFase(p, 'posa'))); assert.equal(await n.textContent('#g-gara'), 'Torneo, battaglia 2 di 3'); await Promise.all([a, b, n].map(pronto)); await Promise.all([a, b, n].map(p => inFase(p, 'gioco'))); await spara(await turno([a, b, n]), true); await uguali(a, b, n);
+  },
+  async 'affondamento: la scena si apre e si chiude da sola, si salta con un tocco, si può uscire a metà'() {
+    const p = await telefono('Ada', [9201], false); const via = async () => { await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await pronto(p); await inFase(p, 'gioco'); }; await p.goto(p.base); await via();
+    const nave = i => p.evaluate(i => { const m = __bn.dati().M.computer; return [...m.mappa.keys()].filter(c => m.mappa[c] === i && !m.g[c]); }, i), aperta = si => p.waitForFunction(si => document.querySelector('#g-manifesto').hidden !== si, si, { timeout: 6000 });
+    const giu = async i => { for (const c of await nave(i)) { await puoSparare(p); await tocca(p, c); await p.waitForFunction(() => __bn.G.anima, null, { timeout: 3000 }); } await aperta(true); };
+    await giu(4); let t = Date.now(); assert.equal(await p.evaluate(() => { const c = document.querySelector('#g-manifesto'), b = c.getBoundingClientRect(); return document.elementFromPoint(b.width / 2, 30) === c && b.width === innerWidth && b.height === innerHeight; }), true, 'copre lo schermo'); await aperta(false); const intera = Date.now() - t; assert.ok(intera > 1500 && intera < 3500, 'dura ' + intera); await puoSparare(p);
+    await giu(3); await attese(700); t = Date.now(); await p.touchscreen.tap(190, 300); await aperta(false); assert.ok(Date.now() - t < 700, 'un tocco la chiude'); await puoSparare(p); const n = await p.evaluate(() => __bn.G.visti); assert.equal(n, await p.evaluate(() => __bn.dati().log.length));
+    assert.notEqual(await p.evaluate(() => getComputedStyle(document.querySelector('#gioco')).backgroundColor), 'rgb(6, 63, 71)', 'la luce è cambiata'); assert.ok(!(await p.evaluate(() => document.querySelector('#gioco').classList.contains('ultima'))));
+    await giu(2); await p.evaluate(() => { document.querySelector('#g-esci').click(); document.querySelector('#x-si').click(); }); await p.waitForSelector('#casa.attivo'); await attese(400); await via(); assert.ok(await p.evaluate(() => document.querySelector('#g-manifesto').hidden && !__bn.G.R.log.some(e => e.nave != null && e.da === __bn.G.S.p))); await puoSparare(p); await giu(4); await aperta(false); await puoSparare(p);
+    for (const i of [0, 1, 2]) { await giu(i); await attese(600); await p.touchscreen.tap(190, 300); await aperta(false); } await giu(3); await p.waitForSelector('#fine[open]', { timeout: 9000 }); assert.ok(await p.isVisible('#f-ritratto')); assert.ok(await p.evaluate(() => { const c = document.querySelector('#f-ritratto'), d = c.getContext('2d').getImageData(4, 4, 1, 1).data; return c.width > 300 && d[0] > 200 && d[2] < 120; }), 'vittoria sul giallo');
   },
   async 'sonar: arriva a chi è sotto di due navi, scopre nove caselle solo a lui, una volta'() {
     const a = await telefono('Vito'), b = await telefono('Rosa'), cod = await crea(a); await entra(b, cod); await Promise.all([pronto(a), pronto(b)]); await Promise.all([inFase(a, 'gioco'), inFase(b, 'gioco')]);
@@ -163,7 +173,7 @@ const PROVE = {
   async 'uscire a colpo in volo, subito o a metà esplosione, e ricominciare'() {
     const p = await telefono('Zoe', [9201], false); await p.goto(p.base);
     for (const ritardo of [0, 150, 450, 700, 1000]) {
-      await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await pronto(p); await inFase(p, 'gioco'); await puoSparare(p); await tocca(p, await cerca(p, ritardo % 100 === 50 || !ritardo)); await attese(ritardo);
+      await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await pronto(p); await inFase(p, 'gioco'); await puoSparare(p, 40000).catch(async e => { throw new Error('fermo: ' + await p.evaluate(() => JSON.stringify([__bn.dati().log.length, __bn.G.visti, __bn.G.anima, __bn.dati().turno, __bn.G.vista]))); }); await tocca(p, await cerca(p, ritardo % 100 === 50 || !ritardo)); // Nemo può infilare parecchi colpi di fila prima di me await attese(ritardo);
       await p.click('#g-esci'); await p.click('#x-si'); assert.ok(await p.isVisible('#v-crea')); await attese(ritardo === 450 ? 900 : 60);
     }
     await p.click('#v-solo'); await p.click('#crea .b1'); await vesti(p); await pronto(p); await spara(p, true); await puoSparare(p); assert.equal(await p.evaluate(() => __bn.G.visti >= 1 && !__bn.G.scena), true);

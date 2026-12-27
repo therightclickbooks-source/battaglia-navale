@@ -1,7 +1,7 @@
 // La nave vista di profilo, nei colori scelti: grande per la schermata di scelta, piccola per la regata.
 import { disegnoStendardo } from './bandiere.js';
 
-const scuro = (h, k = .72) => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+export const scuro = (h, k = .72) => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
 
 /** Scena grande: la corazzata del manifesto ridipinta, con la bandiera sull'albero. */
 export const scena = (colore, bandiera) => `<svg viewBox="6 70 388 296" preserveAspectRatio="xMidYMax meet" role="img" aria-label="La tua nave">

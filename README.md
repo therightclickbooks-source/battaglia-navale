@@ -20,6 +20,13 @@ Quattro voci, pesi in `PESI` (`js/regole.js`), calcolo in `corsa()`:
 
 I punti sono relativi: 50 è la media di tutti, quindi ogni colpo sposta tutti. Chi è affondato o si ritira sta sotto chi è in mare, perciò chi vince è sempre primo. I pesi sono stati scelti simulando centinaia di partite: in quattro c'è un sorpasso ogni 2-3 colpi.
 
+## Luce, colpi e affondamenti
+- La luce sul mare segue la battaglia: si comincia di giorno, si passa al tramonto, si finisce di notte. Dipende dalle navi affondate, quindi è uguale su tutti i telefoni.
+- Il colpo a segno e quello in acqua si distinguono al volo: il primo fa esplosione, inquadratura stretta e scritta gridata, che conta i colpi di fila; il secondo solo la colonna d'acqua.
+- Quando una nave affonda la si vede di profilo, a tutto schermo, con i colori e la bandiera di chi la perde: giallo se è di un altro, rosso se è tua. Dura poco più di 2 secondi; un tocco la salta.
+- Chi resta con una sola nave ha il bordo dello schermo che pulsa e sente il battito prima di ogni colpo che riceve.
+- Chi ha chiesto al telefono meno animazioni vede tutto fermo e più breve. Se il telefono è lento la scena abbassa da sola la definizione.
+
 ## Il sonar
 Regola in `SONAR`, `puoSonar()` e `zonaSonar()` (`js/regole.js`):
 - **Chi**: l'ultimo della regata, se ha meno navi di chi ne ha di più. In due servono 2 navi in meno, in tre o quattro ne basta 1.

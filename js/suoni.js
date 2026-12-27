@@ -35,8 +35,10 @@ function tono(t, durata, vol, forma, f0, f1 = f0) {
 const SUONI = {
   cannone: t => { fruscio(t, .45, .8, 'lowpass', 1600, 90); tono(t, .35, .9, 'sine', 130, 38); tono(t + .1, .5, .05, 'sine', 1300, 420); },
   acqua: t => { fruscio(t, .5, .5, 'bandpass', 500, 2200, .8); fruscio(t + .12, .7, .25, 'highpass', 1800, 3800); },
-  colpita: t => { fruscio(t, .9, 1, 'lowpass', 2600, 60); tono(t, .5, .9, 'sine', 95, 30); fruscio(t + .05, .3, .3, 'highpass', 2500, 900); },
-  affondata: t => { for (let i = 0; i < 4; i++) { fruscio(t + i * .17, .8, .8, 'lowpass', 2200 - i * 300, 50); tono(t + i * .17, .4, .7, 'sine', 90 - i * 8, 28); } tono(t + .7, 1.3, .13, 'sawtooth', 150, 42); },
+  // i telefoni non rendono i bassi: ogni botto ha anche una parte media, e più colpi di fila salgono di una nota
+  colpita: (t, k = 1) => { fruscio(t, .9, 1, 'lowpass', 3200, 70); fruscio(t, .22, .7, 'bandpass', 900, 240, .7); tono(t, .5, .9, 'triangle', 170, 34); fruscio(t + .05, .3, .3, 'highpass', 2500, 900); if (k > 1) for (let i = 0; i < Math.min(k, 6); i++) tono(t + .12 + i * .075, .22, .15, 'triangle', 392 * 2 ** ([0, 4, 7, 12, 16, 19][i] / 12)); },
+  affondata: t => { for (let i = 0; i < 4; i++) { fruscio(t + i * .15, .8, .8, 'lowpass', 2600 - i * 300, 55); fruscio(t + i * .15, .2, .5, 'bandpass', 800 - i * 90, 200, .7); tono(t + i * .15, .4, .7, 'triangle', 150 - i * 10, 34); } tono(t + .55, 1.5, .11, 'sawtooth', 210, 58); tono(t + .75, 1.1, .06, 'sawtooth', 318, 92); fruscio(t + .9, 1.3, .4, 'bandpass', 420, 1500, .8); },
+  cuore: t => { for (const [d, v] of [[0, .8], [.22, .6]]) { tono(t + d, .17, v, 'triangle', 150, 62); fruscio(t + d, .09, v * .3, 'lowpass', 520, 130); } },
   tocca: t => { tono(t, .5, .28, 'sine', 880, 870); tono(t + .16, .7, .22, 'sine', 1320, 1300); },
   arriva: t => { tono(t, .18, .22, 'triangle', 587); tono(t + .13, .3, .22, 'triangle', 880); },
   sorpasso: t => { tono(t, .12, .16, 'triangle', 784); tono(t + .1, .12, .16, 'triangle', 988); tono(t + .2, .3, .18, 'triangle', 1319); },
@@ -47,5 +49,5 @@ const SUONI = {
   vince: t => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tono(t + i * .15, i === 5 ? .9 : .22, .2, 'triangle', f)),
   perde: t => [392, 349, 311, 233].forEach((f, i) => tono(t + i * .24, i === 3 ? 1 : .3, .18, 'triangle', f)),
 };
-export function suona(nome) { if (ac && ac.state === 'running' && modo !== 'muto') SUONI[nome](ac.currentTime + .005); }
+export function suona(nome, k) { if (ac && ac.state === 'running' && modo !== 'muto') SUONI[nome](ac.currentTime + .005, k); }
 export function vibra(m) { if (modo !== 'muto') try { navigator.vibrate?.(m); } catch { /* */ } }

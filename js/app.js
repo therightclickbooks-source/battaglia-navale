@@ -1,7 +1,8 @@
 // Schermate e svolgimento della partita.
 import * as R from './regole.js';
 import { apriRete, dentroClaude } from './rete.js';
-import { Mare, miniatura, pausa } from './mare.js';
+import { Mare, miniatura, pausa, fondoAllaLuce } from './mare.js';
+import { Manifesto, ritratto } from './manifesto.js';
 import { SQUADRE, immagineNave } from './navi.js';
 import { bandiera, stendardo, esiste, nomeStendardo, ELENCO, FANTASIA, LETTERE, pavese } from './bandiere.js';
 import { scena } from './livrea.js';
@@ -405,7 +406,7 @@ async function condividi(testo) {
 function naveFerma(i, p) { const o = immagineNave(i, 0, 60, coloreDi(p), false, bandieraDi(p)), c = document.createElement('canvas'); c.width = o.width; c.height = o.height; c.getContext('2d').drawImage(o, 0, 0); return c; }
 function tavola(p, r, scoperto) {
   const f = flottaDi(p), m = r.M[p];
-  return { griglia: m.g, flotta: f, visibile: p === io() || scoperto, affondate: f ? m.vite.map((v, i) => v ? -1 : i).filter(i => i >= 0) : [], colore: coloreDi(p), bandiera: bandieraDi(p), tipo: p === io() ? 'mio' : 'nemico', sonar: !G.finito && r.sonar[io()]?.a === p ? r.sonar[io()] : null };
+  return { griglia: m.g, flotta: f, visibile: p === io() || scoperto, affondate: f ? m.vite.map((v, i) => v ? -1 : i).filter(i => i >= 0) : [], colore: coloreDi(p), bandiera: bandieraDi(p), chi: p, tipo: p === io() ? 'mio' : 'nemico', sonar: !G.finito && r.sonar[io()]?.a === p ? r.sonar[io()] : null };
 }
 const affondata = i => `${R.NAVI[i].nome} affondat${R.NAVI[i].gen}`;
 const firmaDi = (log, n) => log.slice(0, n).map(e => e.tipo.slice(0, 2) + e.da + (e.a || '') + (e.c ?? '')).join();
@@ -436,6 +437,26 @@ function commenta() {
   G.frase = l.filter(f => f.testo).sort((a, b) => b.peso - a.peso)[0]?.testo || null; G.sonarDetto = false;
   if (l.length) setTimeout(() => { if (G === g) parla(l); }, e.esito === 'affondata' ? 650 : e.tipo === 'spara' ? 260 : 0);
 }
+/** Quanto è vicina la fine, da 0 a 1: navi perse da tutti, tranne chi sta meglio. La luce sul mare la segue. */
+function sera(r) {
+  const perse = G.stanza.ord.map(p => r.M[p].vivo ? r.M[p].vite.filter(v => !v).length : 5).sort((a, b) => b - a).slice(0, -1);
+  return perse.reduce((a, b) => a + b, 0) / (5 * perse.length);
+}
+const ultimaNave = (r, p) => r.M[p].vivo && r.M[p].vite.filter(Boolean).length === 1;
+/** Quanti colpi di fila ha messo a segno chi ha sparato, compreso questo. */
+function diFila(e) {
+  let n = 1; for (let i = G.visti - 1; i >= 0; i--) { const q = G.R.log[i]; if (q.tipo === 'sonar') continue; if (q.da !== e.da || !['colpita', 'affondata'].includes(q.esito)) break; n++; } return n;
+}
+const GRIDA = ['', 'Colpito!', 'Due di fila!', 'Tre di fila!', 'Quattro di fila!', 'Cinque di fila!'];
+let manifesto = null;
+async function mostraAffondata(e, valida) {
+  const r = dati(G.visti + 1), mia = e.a === io(), restano = r.M[e.a].vite.filter(Boolean).length, chi = nomeDi(e.a), n = R.NAVI[e.nave], b = $('gioco').getBoundingClientRect(), t = $('g-tela').getBoundingClientRect(), [x, y] = mare.centro(e.c);
+  manifesto ||= new Manifesto($('g-manifesto'));
+  await manifesto.affonda({
+    nave: e.nave, colore: coloreDi(e.a), bandiera: bandieraDi(e.a), mia, lunga: !!e.elimina, da: [t.left - b.left + x, t.top - b.top + y], righe: [n.nome, `affondat${n.gen}`],
+    sotto: e.elimina ? (mia ? 'La tua flotta è finita' : `${chi} non ha più navi`) : restano === 1 ? (mia ? 'Ti resta una sola nave' : `Ultima nave per ${chi}`) : mia ? `Ti restano ${restano} navi` : `${chi} ne ha ancora ${restano}`,
+  }, () => { if (valida()) { mare.mostra(tavola(e.a, r, false)); mare.sera = sera(r); } });
+}
 async function racconta(e, valida) {
   const mio = e.da === io(), chi = mio ? 'Tu' : nomeDi(e.da);
   if (e.tipo === 'esce') { scrivi([mio ? 'Sei fuori dalla battaglia' : `${chi} lascia la battaglia`]); commenta(); await pausa(900); return; }
@@ -450,7 +471,7 @@ async function racconta(e, valida) {
     return;
   }
   const inizio = mio ? `Spari in ${cas}` : `${chi} spara${molti ? ` a ${su}` : ''} in ${cas}`;
-  scrivi([inizio]); suona('cannone');
+  scrivi([inizio]); suona('cannone'); if (e.a === io() && ultimaNave(dati(G.visti), io())) { suona('cuore'); vibra([40, 90, 40]); }
   const corpo = e.esito === 'affondata' ? R.celle(e.nave, ...flottaDi(e.a)[e.nave]) : [];
   G.scena = true;
   await mare.spara(e.c, e.esito, corpo, () => {
@@ -460,8 +481,9 @@ async function racconta(e, valida) {
     if (e.esito === 'affondata') { const g = Uint8Array.from(dati(G.visti).M[e.a].g); g[e.c] = R.COLPITA; t.griglia = g; t.affondate = t.affondate.filter(i => i !== e.nave); }
     mare.mostra(t); G.arrivato = true; disegnaCorsa(); commenta();
     if (e.esito === 'acqua') { suona('acqua'); scrivi([inizio + ': ', ['b', 'acqua']]); }
-    else { suona(e.esito === 'affondata' ? 'affondata' : 'colpita'); vibra(e.a === io() ? [80, 40, 120] : 45); scrivi(e.esito === 'affondata' ? [['fuoco', `${affondata(e.nave)}!`]] : [inizio + ': ', ['fuoco', 'colpito!']]); }
+    else { const k = diFila(e); suona('colpita', k); if (e.esito !== 'affondata') mare.grido(GRIDA[k] || `${k} di fila!`, e.c, e.a === io() ? '#ff6a4d' : '#ffcf3f'); vibra(e.a === io() ? [80, 40, 120] : 45); scrivi(e.esito === 'affondata' ? [['fuoco', `${affondata(e.nave)}!`]] : [inizio + ': ', ['fuoco', 'colpito!']]); }
   });
+  if (valida() && e.esito === 'affondata') { suona('affondata'); if (e.a === io()) vibra([120, 60, 260]); await mostraAffondata(e, valida); }
   if (valida() && e.esito === 'affondata') scrivi(e.elimina ? [['fuoco', `Affondat${R.NAVI[e.nave].gen}! `], e.a === io() ? 'La tua flotta è finita' : `${nomeDi(e.a)} non ha più navi`] : [['fuoco', `${affondata(e.nave)}!`]]);
 }
 let scritto = '';
@@ -541,10 +563,10 @@ function disegnaGioco() {
   sez.classList.toggle('posa', f === 'posa');
   $('g-escludi').hidden = $('g-richiama').hidden = true;
   if (f !== 'gioco') {
-    sez.classList.remove('mio');
+    sez.classList.remove('mio', 'ultima'); mare.sera = 0; sez.style.backgroundColor = '';
     const pronta = f === 'attesa';
     mare.modo = pronta ? 'guarda' : 'posa';
-    mare.mostra({ griglia: new Uint8Array(100), flotta: pronta ? G.S.f || null : G.bozza, visibile: true, affondate: [], colore: coloreDi(io()), bandiera: bandieraDi(io()), tipo: 'mio', sonar: null });
+    mare.mostra({ griglia: new Uint8Array(100), flotta: pronta ? G.S.f || null : G.bozza, visibile: true, affondate: [], colore: coloreDi(io()), bandiera: bandieraDi(io()), chi: io(), tipo: 'mio', sonar: null });
     $('g-turno').textContent = pronta ? (G.S.f ? 'Flotta pronta' : 'Sei in panchina') : 'Disponi le tue navi';
     const via = fuoriOra(), mancano = z.ord.filter(p => p !== io() && !flottaDi(p) && !via.has(p));
     const assente = mancano.find(p => !presente(p));
@@ -556,6 +578,7 @@ function disegnaGioco() {
   const r = dati(G.visti), vero = G.R, tocca = !G.anima && !vero.finita && vero.turno === io();
   G.vista ??= tocca ? z.ord.find(p => p !== io() && vero.M[p].vivo) : io();
   if (!G.scena) mare.mostra(tavola(G.vista, r, G.finito));
+  mare.sera = sera(r); sez.style.backgroundColor = fondoAllaLuce(mare.sera); sez.classList.toggle('ultima', !vero.finita && ultimaNave(r, io()));
   disegnaSonar();
   mare.modo = possoSparare() ? (G.punta ? 'sonar' : 'spara') : 'guarda';
   if (mare.modo === 'guarda') mare.mira = null;
@@ -692,7 +715,8 @@ function mostraFine() {
     disegnaTorneo(tor);
   }
   $('f-schede').hidden = !tor; scheda(chiuso ? 'torneo' : 'battaglia');
-  $('f-pavese').innerHTML = (chiuso ? campione === io() : vinto) ? `<svg viewBox="0 0 400 64">${pavese('VITTORIAVITTORIA', [0, 8], [400, 8], 44, .95)}</svg>` : '';
+  const eroe = chiuso ? campione : r.vince, festa = eroe === io(); $('f-ritratto').hidden = !eroe;
+  $('f-testa').classList.toggle('campione', !!chiuso && festa); $('f-pavese').innerHTML = chiuso && festa ? `<svg viewBox="0 0 400 64">${pavese('VITTORIAVITTORIA', [0, 8], [400, 8], 44, .95)}</svg>` : '';
   const c = righeCorsa(), l = [...c.righe].sort((a, b) => a.posto - b.posto);
   $('f-dati').replaceChildren(...l.map(q => {
     const m = r.M[q.p], tr = document.createElement('tr');
@@ -700,7 +724,7 @@ function mostraFine() {
   }));
   $('f-grafico').hidden = !c.n; if (c.n) grafico($('f-grafico'), l, c.k.serie, raccontoDi(c.log));
   if ($('classifica').open) $('classifica').close();
-  aggiornaRivincita(); G.mostrato = true; $('fine').showModal(); suona(vinto ? 'vince' : 'perde'); vibra(vinto ? [60, 60, 60, 60, 200] : 200);
+  aggiornaRivincita(); G.mostrato = true; $('fine').showModal(); if (eroe) ritratto($('f-ritratto'), { colore: coloreDi(eroe), bandiera: bandieraDi(eroe), vinto: festa, sopra: chiuso && festa ? 40 : 0 }); suona(vinto ? 'vince' : 'perde'); vibra(vinto ? [60, 60, 60, 60, 200] : 200);
   const g = G, m = tinte(), voci = [r.vince && ['vince', r.vince], tor && [chiuso ? 'campione' : 'torneo', tor[0].p]].filter(Boolean).map(([k, p]) => ({ voce: voceDi(k, m.get(p)), peso: 5 }));
   setTimeout(() => { if (G === g) parla(voci); }, 900);
 }
